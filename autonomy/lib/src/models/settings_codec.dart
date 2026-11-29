@@ -118,15 +118,22 @@ class SettingsCodec {
     if (json == null) return const AutonomyBudget();
     try {
       final clamped = AutonomyBudget(
-        maxTasksPerRun: _clamp(json['maxTasksPerRun'] as int?, 1, 1000, 10),
-        maxStepsPerTask: _clamp(json['maxStepsPerTask'] as int?, 1, 1000, 12),
-        maxFixAttempts: _clamp(json['maxFixAttempts'] as int?, 0, 10, 2),
-        maxRunMinutes: _clamp(json['maxRunMinutes'] as int?, 1, 1440, 60),
+        maxTasksPerRun: _clamp(_toInt(json['maxTasksPerRun']), 1, 1000, 10),
+        maxStepsPerTask: _clamp(_toInt(json['maxStepsPerTask']), 1, 1000, 12),
+        maxFixAttempts: _clamp(_toInt(json['maxFixAttempts']), 0, 10, 2),
+        maxRunMinutes: _clamp(_toInt(json['maxRunMinutes']), 1, 1440, 60),
       );
       return clamped;
     } catch (e) {
       return const AutonomyBudget();
     }
+  }
+
+  int? _toInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return null;
   }
 
   int _clamp(int? value, int min, int max, int defaultValue) {

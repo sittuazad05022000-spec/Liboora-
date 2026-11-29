@@ -67,8 +67,7 @@ void main() {
       final store = AutonomyStore(persistence: InMemoryPersistence());
       await store.initialize();
 
-      final results = <int>[];
-      final n = 5;
+      const n = 5;
       for (var i = 0; i < n; i++) {
         final index = i;
         store.saveSettings(AutonomySettings.defaults().copyWith(

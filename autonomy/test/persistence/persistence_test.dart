@@ -185,7 +185,7 @@ void main() {
     test('runRecords are passed through as raw strings', () async {
       final store = AutonomyStore(persistence: InMemoryPersistence());
       await store.initialize();
-      final rawRecord = '2024-01-01T00:00:00Z | taskPlanning | allowed';
+      const rawRecord = '2024-01-01T00:00:00Z | taskPlanning | allowed';
       store.appendRunRecord(rawRecord);
       expect(store.runRecords.first, rawRecord);
       await store.close();

@@ -2,7 +2,6 @@ import '../models/autonomy_budget.dart';
 import '../models/autonomy_enums.dart';
 import '../models/autonomy_operation.dart';
 import '../models/autonomy_settings.dart';
-import '../models/mode_templates.dart';
 
 class SettingsCodec {
   const SettingsCodec();

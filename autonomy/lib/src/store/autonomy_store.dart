@@ -9,7 +9,7 @@ class AutonomyStore {
   final SettingsCodec _codec;
   final AuditLog _auditLog;
   final List<String> _runRecords = [];
-  final _queue = <Future<void>>[];
+  final _queue = <Future<void> Function()>[];
   var _isInitialized = false;
 
   AutonomyStore({
@@ -79,11 +79,18 @@ class AutonomyStore {
     return completer.future;
   }
 
-  void _drainQueue() async {
-    while (_queue.isNotEmpty) {
-      final action = _queue.removeAt(0);
-      await action();
-    }
+  void _drainQueue() {
+    () async {
+      while (_queue.isNotEmpty) {
+        final action = _queue.removeAt(0);
+        try {
+          await action();
+        } catch (e, st) {
+          // Error in queued action is already reported via completer
+          // Continue processing queue to avoid poisoning
+        }
+      }
+    };
   }
 
   void appendRunRecord(String record) {

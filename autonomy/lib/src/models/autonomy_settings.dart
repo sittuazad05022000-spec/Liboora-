@@ -18,13 +18,13 @@ class AutonomySettings {
   });
 
   factory AutonomySettings.defaults() {
-    return AutonomySettings(
+    return const AutonomySettings(
       mode: AutonomyMode.manual,
-      editableOperations: const {AutonomyOperation.taskExecution},
+      editableOperations: {AutonomyOperation.taskExecution},
       operationPolicies: {
         AutonomyOperation.taskExecution: ApprovalPolicy.notRequired,
       },
-      budget: const AutonomyBudget(),
+      budget: AutonomyBudget(),
       isImmutableSettings: false,
     );
   }

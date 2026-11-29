@@ -85,9 +85,8 @@ class AutonomyStore {
         final action = _queue.removeAt(0);
         try {
           await action();
-        } catch (e, st) {
-          // Error in queued action is already reported via completer
-          // Continue processing queue to avoid poisoning
+        } catch (e) {
+          // Error already reported via completer; continue to avoid poisoning queue
         }
       }
     };

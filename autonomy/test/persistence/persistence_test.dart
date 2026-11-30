@@ -43,55 +43,83 @@ void main() {
   group('SettingsCodec', () {
     const codec = SettingsCodec();
 
-    test('encode produces valid JSON with schemaVersion', () {
+    test('encode produces approved flat schema', () {
       final settings = AutonomySettings.defaults();
       final encoded = codec.encode(settings);
+      expect(
+        encoded.keys.toSet(),
+        {'schemaVersion', 'mode', 'permissions', 'approvals', 'budget'},
+      );
+      expect(encoded.containsKey('settings'), isFalse);
       expect(encoded['schemaVersion'], SettingsCodec.currentSchemaVersion);
-      expect(encoded['settings'], isA<Map>());
+      expect(encoded['mode'], 'manual');
+      expect(encoded['permissions'], ['taskExecution']);
+      expect(encoded['approvals'], {'taskExecution': 'notRequired'});
+      expect(encoded['budget'], const AutonomyBudget().toJson());
     });
 
-    test('decode rejects unknown mode gracefully', () {
+    test('decode rejects unknown mode', () {
       final data = {
         'schemaVersion': 1,
-        'settings': {
-          'mode': 'unknown_mode',
-          'editableOperations': ['taskExecution'],
-          'operationPolicies': {'taskExecution': 'notRequired'},
-          'budget': {
-            'maxTasksPerRun': 10,
-            'maxStepsPerTask': 12,
-            'maxFixAttempts': 2,
-            'maxRunMinutes': 60,
-          },
+        'mode': 'unknown_mode',
+        'permissions': ['taskExecution'],
+        'approvals': {'taskExecution': 'notRequired'},
+        'budget': {
+          'maxTasksPerRun': 10,
+          'maxStepsPerTask': 12,
+          'maxFixAttempts': 2,
+          'maxRunMinutes': 60,
         },
       };
-      final settings = codec.decode(data);
-      expect(settings.mode, AutonomyMode.manual);
+      expect(() => codec.decode(data), throwsFormatException);
     });
 
-    test('v0 to v1 migration handles missing fields', () {
+    test('decode rejects unsupported schema version', () {
+      expect(
+        () => codec.decode({'schemaVersion': 2, 'mode': 'manual'}),
+        throwsFormatException,
+      );
+    });
+
+    test('decode rejects non-numeric budget values', () {
+      final data = {
+        'schemaVersion': 1,
+        'mode': 'manual',
+        'permissions': ['taskExecution'],
+        'approvals': <String, String>{},
+        'budget': {
+          'maxTasksPerRun': 'lots',
+        },
+      };
+      expect(() => codec.decode(data), throwsFormatException);
+    });
+
+    test('v0 to v1 migration fills missing fields from mode template', () {
       final v0Data = {
         'schemaVersion': 0,
         'mode': 'assist',
       };
       final settings = codec.decode(v0Data);
       expect(settings.mode, AutonomyMode.assist);
-      expect(settings.editableOperations.isNotEmpty, true);
+      expect(settings.editableOperations, ModeTemplates.assist);
+      expect(
+        settings.operationPolicies,
+        ModeTemplates.defaultPoliciesForMode(AutonomyMode.assist),
+      );
+      expect(settings.budget, const AutonomyBudget());
     });
 
     test('budget clamping enforces limits', () {
       final data = {
         'schemaVersion': 1,
-        'settings': {
-          'mode': 'manual',
-          'editableOperations': ['taskExecution'],
-          'operationPolicies': {},
-          'budget': {
-            'maxTasksPerRun': 5000,
-            'maxStepsPerTask': 5000,
-            'maxFixAttempts': 100,
-            'maxRunMinutes': 10000,
-          },
+        'mode': 'manual',
+        'permissions': ['taskExecution'],
+        'approvals': <String, String>{},
+        'budget': {
+          'maxTasksPerRun': 5000,
+          'maxStepsPerTask': 5000,
+          'maxFixAttempts': 100,
+          'maxRunMinutes': 10000,
         },
       };
       final settings = codec.decode(data);
@@ -104,16 +132,14 @@ void main() {
     test('budget clamping handles negative values', () {
       final data = {
         'schemaVersion': 1,
-        'settings': {
-          'mode': 'manual',
-          'editableOperations': ['taskExecution'],
-          'operationPolicies': {},
-          'budget': {
-            'maxTasksPerRun': -5,
-            'maxStepsPerTask': -5,
-            'maxFixAttempts': -1,
-            'maxRunMinutes': -1,
-          },
+        'mode': 'manual',
+        'permissions': ['taskExecution'],
+        'approvals': <String, String>{},
+        'budget': {
+          'maxTasksPerRun': -5,
+          'maxStepsPerTask': -5,
+          'maxFixAttempts': -1,
+          'maxRunMinutes': -1,
         },
       };
       final settings = codec.decode(data);
@@ -136,21 +162,24 @@ void main() {
       final settings = AutonomySettings.defaults();
       final jsonString = codec.encodeToJsonString(settings);
       expect(jsonString, contains('schemaVersion'));
-      expect(jsonString, contains('settings'));
+      expect(jsonString, contains('"permissions"'));
+      expect(jsonString, contains('"approvals"'));
+      expect(jsonString, contains('"budget"'));
+      expect(jsonString, isNot(contains('"settings"')));
     });
 
     test('sanitization removes control characters', () {
       final data = {
         'schemaVersion': 0,
-        'settings': {
-          'mode': 'manual',
-          'editableOperations': ['taskExecution'],
-          'operationPolicies': {},
-          'budget': {},
-        },
+        'mode': 'as\x00sist',
+        'permissions': ['task\x01Execution'],
       };
       final settings = codec.decode(data);
-      expect(settings.mode, AutonomyMode.manual);
+      expect(settings.mode, AutonomyMode.assist);
+      expect(
+        settings.editableOperations,
+        {AutonomyOperation.taskExecution},
+      );
     });
   });
 

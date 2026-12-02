@@ -1,0 +1,287 @@
+# Liboora ↔ Autonomy Integration Design (Phase 9 — design only, not implemented)
+
+Status: **DESIGN**. No app code has been changed. Autonomy remains a standalone Dart
+package at `autonomy/` (never moved into `lib/`). Implementation requires separate
+explicit authorization. Frozen API surface: see `docs/api_contract.md`.
+
+Unresolved items are marked **[PO-DECISION Dx]** and listed in §10.
+
+---
+
+## 1. Scope and non-goals
+
+**Scope of this document**: API contract freeze, operation/permission mapping,
+approval workflows, lifecycle/persistence/error-handling ownership, audit
+association, security boundaries, and a minimal read-only integration pilot design.
+
+**Non-goals**: implementing integration; adding autonomy features; introducing
+agent/AI capabilities that Liboora does not have; changing the autonomy schema.
+
+## 2. Ground truth (verified)
+
+### 2.1 Liboora app (audited, read-only survey)
+
+- Multi-tenant Smart Library OS (India): enrollment, membership, QR attendance,
+  seating, fees. OTP-only auth. Roles: Owner / Manager / Reception (staff),
+  Student / Parent (student). **No network calls.**
+- **No agent, task-planner, git, PR, deployment, or settings modules exist.**
+- Composition root: `AppContainer` (`lib/bootstrap/di.dart`) — only file allowed to
+  know ports and adapters; constructed once in `main()` and injected down. Ports in
+  `packages/liboora_contracts` (rank 0); adapters in `lib/platform/**`.
+- State: `provider` + `ChangeNotifier` (`SessionController`); `Navigator 1.0`;
+  errors surface as color-coded `SnackBar` (`DomainError` translated at boundaries
+  per `DEVELOPER_GUIDE.md` §7); `ConsoleTelemetry` (200-entry ring buffer) and
+  `AuditTrail` via `EventBus` (`lib/platform/audit/audit.dart`).
+- Persistence: **Hive** (box `liboora_v1`) behind rank-0 `DurableKeyValueStore`
+  (`lib/platform/data/data.dart`); composite keys `'<namespace>::<key>'`;
+  `shared_preferences` is declared in the app pubspec but **unused by app code**.
+- Fail-closed authorization precedent: `PolicyDecisionPoint`
+  (`lib/domain/library/policy/policy.dart`) — authority enforced inside use cases,
+  never in UI. Job execution analogue: `InProcessJobRuntime`
+  (`lib/platform/services/services.dart`); queued-flush analogue:
+  `OfflineSyncEngine`.
+- No settings screen; app-level preferences live in `AccountSheet`
+  (`lib/app/shared/account_sheet.dart`). Architecture test
+  (`test/architecture/app_boundary_test.dart`) forbids role branching in shared chrome.
+
+### 2.2 Autonomy package (audited, Phase 8, 165 tests green)
+
+Fail-closed control plane: `AutonomyStore` (serialized write queue, quarantine,
+use-after-close guards) + `ApprovalEngine` (floors → hard approval → manual gate →
+grant+policy) + `BudgetTracker` (exact-at-limit enforcement, fail-closed degenerate
+budgets) + `AutonomyRunController` (per-run lifecycle, audited decisions,
+issued-request-only approval resolution) + flat schema v1 codec.
+
+## 3. Integration architecture & dependency map
+
+Direction of dependencies is strictly downward; autonomy never imports app code.
+
+```
+rank 9  lib/app/**                 (screens, shells — provider/Navigator 1.0)
+          │  watches
+rank 8.5 AutonomyController        (NEW app-side ChangeNotifier, lib/app/shared/)
+          │  calls
+rank 8  lib/bootstrap/di.dart      (AppContainer — composition root, sole wiring point)
+          │  constructs & owns
+          ▼
+┌────────────────────────────────────────────────────────────────┐
+│  autonomy package (path dependency, standalone)                │
+│                                                                │
+│  AutonomyStore ── owns ──> Persistence port                    │
+│      │                          ├── SharedPreferencesPersistence │
+│      │                          └── [D1] HiveAutonomyPersistence │
+│      ├── settings snapshots ──> AutonomyRunController          │
+│      │                            ├── ApprovalEngine           │
+│      │                            │     └── SecurityFloors     │
+│      │                            └── BudgetTracker            │
+│      └── auditLog ──> AuditLog ── (onEntry) ── [D5] AuditTrail   │
+└────────────────────────────────────────────────────────────────┘
+          ▼
+rank 0  packages/liboora_contracts  (only if D1/D5 adapters chosen)
+```
+
+Rules:
+- Only `di.dart` constructs `AutonomyStore`; only the pilot surface consumes
+  `AutonomyRunController`.
+- The app depends on `package:autonomy/autonomy.dart` exclusively; no `lib/src/` imports.
+- `pubspec.yaml` gains `autonomy: {path: autonomy}` — pilot scope, needs authorization.
+- Autonomy depends only on Flutter SDK + `shared_preferences`; dependency direction is
+  app → autonomy, never reverse.
+
+## 4. Liboora-to-Autonomy operation & permission mapping
+
+Liboora currently has **no agent features**. The mapping below is therefore honest
+about what exists. Nothing is mapped speculatively: `ACTIVE` = pilot (read-only),
+`CANDIDATE` = structural analogue exists, needs PO decision, `RESERVED` = no app
+analogue today; enforcement still active via floors/hard approval.
+
+| AutonomyOperation | Liboora surface (evidence) | Mapping status |
+|---|---|---|
+| `taskPlanning` | pilot: plan-only run narration (no domain mutation) | **ACTIVE** (pilot) |
+| `architectureReview` | pilot: review-only run narration (no domain mutation) | **ACTIVE** (pilot) |
+| `taskExecution` | `InProcessJobRuntime.submit` (`lib/platform/services/services.dart` L100+) | CANDIDATE [D2] |
+| `autoContinue` | `OfflineSyncEngine` auto-flush of `QueuedMutation`s | CANDIDATE [D2] |
+| `documentationUpdates` | none (no docs generation feature) | RESERVED [D2] |
+| `codeModification`, `bugFixing`, `testExecution` | none | RESERVED [D2] |
+| `gitCommit`, `prCreation`, `gitPush`, `prMerging` | none | RESERVED [D2] |
+| `productionDeployment`, `externalActions` | none (no network layer) | RESERVED [D2] |
+| `forcePush`, `secretAccess`, `auditDisabling`, `approvalBypass` | n/a | **Floors — blocked unconditionally, never mapped** |
+
+Permission preset mapping (mode → what the app would expose):
+- `manual` → autonomy surface visible, runs only on explicit start (engine gate).
+- `assist` → pilot read-only ops allowed; everything else requires approval.
+- `semiAutonomous` / `fullyAutonomous` / `unrestricted` → **disabled in UI for the
+  pilot** [D3]; templates remain frozen in the package.
+
+## 5. Human approval & denial workflow
+
+Resolution contract (already enforced by the package): only requests issued by
+`authorize()` during the current run; unknown/stale → `StateError`; every resolution
+audited. App-side workflow (design):
+
+```
+RunController.authorize(op)
+        │ RequiresApproval(request)
+        ▼
+AutonomyController exposes pendingRequest (ChangeNotifier)
+        ▼
+Approval dialog (reuse showDialog<bool> pattern from reception_desk.dart L302)
+  shows: operation displayName, reason, requestedAt, run context, budget state
+        │ user chooses
+        ├── Confirm  ─▶ controller.resolveApproval(request, true)  ─▶ granted
+        └── Cancel   ─▶ controller.resolveApproval(request, false) ─▶ denied
+        ▼
+granted   ─▶ app performs the operation, records run record
+denied    ─▶ app must not perform the operation; snackbar confirmation
+```
+
+Rules:
+- Denial is final for that request; the app re-requests only by calling `authorize`
+  again (which re-audits).
+- While a request is pending, the run pauses (app-side wait; the controller has no
+  timers — package is fully synchronous).
+- **[PO-DECISION D4]** unresolved: request expiry/timeout, who may approve (role
+  restriction — Owner/Manager only?), bulk approval, notification when app is
+  backgrounded, and whether denial of a hard-approval op should lock further requests
+  in the run.
+
+## 6. App lifecycle, persistence ownership, error handling
+
+**Ownership**
+- `AppContainer` owns exactly one `AutonomyStore` (constructed in `di.dart`,
+  injected like every other service). The app never constructs a second store.
+- The store owns its persistence adapter. Two options:
+  - **Option A (current)**: `SharedPreferencesPersistence` (package-owned key
+    `autonomy_settings_v1`). Zero new app code; key lives outside Hive.
+  - **Option B [D1, recommended]**: new `HiveAutonomyPersistence` adapter in
+    `lib/platform/data/` implementing the package's `Persistence` port on top of
+    `DurableKeyValueStore` with namespace `'autonomy'` (key `autonomy::settings_v1`),
+    matching the app's storage convention. Adapter is ~30 lines, app-side only;
+    package stays standalone.
+
+**Lifecycle**
+- `main()`: after the Hive box opens and before `LiboraaApp`, `store.initialize()`.
+  Boot-failure path follows the existing `BootScreen(error:)` convention.
+- Run lifecycle: one `AutonomyRunController` per run, created from
+  `store.settings`, `try/finally end()`. No app-lifecycle hooks needed: the package
+  is synchronous; settings snapshots make pause/resume safe by construction.
+- `store.close()` is only for tests/teardown; the app does not close the store at
+  runtime.
+
+**Error handling (translate at boundary, per DEVELOPER_GUIDE §7)**
+- `StateError` from the package = programming bug → allowed to surface in debug
+  (assert), never shown as a business outcome.
+- Corrupt persisted settings → already handled inside the store (quarantine +
+  defaults + audit); the app only observes via `auditLog`.
+- Persistence write failure (rethrown by `saveSettings`) → caught at the call site →
+  danger `SnackBar` + `telemetry.log(...)`, mirroring `reception_desk.dart` patterns.
+
+## 7. Audit ↔ Liboora operation association
+
+Current package audit surface: `AuditLog` (in-memory, 500 cap, `onEntry` callback,
+typed entries with metadata) + `runRecords` (raw strings, 500 cap).
+
+Gap: no correlation ID tying an audit entry to a concrete Liboora operation/job.
+Proposed association design (package extension — needs authorization, [D5]):
+1. **Correlation convention (no code change needed for the pilot)**: app passes
+   human-readable details via existing fields — `runRecords` entries
+   `'<runId>:<op>:<decision>'` and `AuditLog` messages already carry operation names.
+2. **Contract extension (Phase 10 candidate)**: optional `correlationId` /
+   `runId` in `AuditEntry.metadata` and a `runId` on `AutonomyRunController`,
+   plumbed into every `record*` call. Purely additive; schema unaffected.
+3. **Bridge**: app-side subscription `store.auditLog.onEntry` → `AuditTrail`
+   (EventBus) with `liboora.autonomy.*` fact names, so autonomy decisions appear in
+   the existing immutable audit trail. `[D5]` whether autonomy audit should also be
+   persisted (today it is memory-only).
+
+## 8. Security boundaries
+
+Must **never** bypass authorization (enforced in-package, non-configurable):
+- **Security floors** — `forcePush`, `secretAccess`, `auditDisabling`,
+  `approvalBypass`: always `Blocked`, stripped from serialized settings, immune to
+  any mode/permission/policy state.
+- **Hard-approval ops** — `gitPush`, `prMerging`, `productionDeployment`,
+  `externalActions`: always human-approved regardless of mode. Reserved in Liboora
+  but the guard stays armed.
+- **Trust boundary rules** (app side):
+  1. All decisions flow through `ApprovalEngine` via a running controller; the app
+     must never construct `Allowed(...)` itself or interpret ops outside the engine.
+  2. Settings mutate only via `store.updateSettings`; decoded collections are
+     unmodifiable (Phase 8 fix); no direct persistence writes.
+  3. Approvals resolve only for requests issued in the current run (Phase 8 fix) —
+     fabricated/stale approvals throw and are never audited as granted.
+  4. `AutonomyRunController` requires an explicit `start()`; manual mode blocks
+     `taskExecution` outside started runs.
+  5. Budgets are enforced with exact-at-limit semantics; degenerate values fail
+     closed; codec clamps untrusted ranges (1..1000 / 1..1000 / 0..10 / 1..1440).
+  6. Corrupt storage is quarantined + defaulted, never crash-decoded, never
+     partially applied.
+  7. The package performs no I/O beyond the injected `Persistence`; no network.
+
+**[PO-DECISION D6]** whether autonomy availability is role-restricted
+(Owner-only? Owner+Manager?) and per-tenant.
+
+## 9. Minimal first-integration pilot (read-only) — design
+
+**Pilot principle**: no Liboora domain state can be mutated by the pilot. Only
+`taskPlanning` and `architectureReview` are `ACTIVE`; all other ops remain
+fail-closed (requires approval / blocked). Runs produce narration text only.
+
+Proposed changes (all require authorization before implementation):
+| File | Change |
+|---|---|
+| `pubspec.yaml` | add `autonomy: {path: autonomy}` |
+| `lib/bootstrap/di.dart` | construct `AutonomyStore` (Option A or B per [D1]), `initialize()` in `main()`, expose via container |
+| `lib/app/shared/autonomy_controller.dart` (new) | `ChangeNotifier`: exposes `settings`, `isRunning`, `pendingApproval`, `runRecords`; wraps controller lifecycle `try/finally end()` |
+| `lib/app/shared/autonomy_settings_page.dart` (new, role-neutral) | mode display, budget display, run log (`store.runRecords`), run start/end — reachable from `AccountSheet` (avoids the role-branching ban) [D3] |
+| `lib/app/shared/autonomy_approval_dialog.dart` (new) | approval UX per §5 |
+| `test/` (app) | wiring + widget tests per §10 |
+
+**Acceptance criteria**
+1. `taskPlanning`/`architectureReview` authorize as `Allowed` in `assist` mode
+   inside a started run; every other op returns `RequiresApproval`/`Blocked`.
+2. A pilot run cannot mutate any Hive box (test asserts store contents unchanged).
+3. Approval denial path leaves zero `approvalGranted` audit entries for that request.
+4. Kill-and-restart: settings survive via the chosen persistence and quarantine a
+   corrupted payload (package tests already prove both).
+5. All existing app tests + autonomy suite (165 tests) remain green.
+
+## 10. Decisions requiring Product Owner approval
+
+| # | Decision | Options / recommendation |
+|---|---|---|
+| D1 | Persistence backing | A: package `SharedPreferencesPersistence` (status quo) vs B (recommended): app-side Hive adapter, namespace `'autonomy'`, matching app convention |
+| D2 | Operation mapping scope | Which `CANDIDATE`/`RESERVED` ops become product requirements (taskExecution→JobRuntime? autoContinue→sync flush?). Default: none beyond the pilot |
+| D3 | Pilot scope & UI placement | Authorize §9 file list; settings surface inside `AccountSheet` vs a new role-neutral destination; higher modes visible-but-disabled vs hidden |
+| D4 | Approval UX policy | Who may approve (role), request expiry/timeout, batch approvals, denial side-effects |
+| D5 | Audit association extension | Add `runId`/`correlationId` metadata + AuditTrail bridge; persist audit or keep memory-only |
+| D6 | Role/tenant availability | Which roles may run autonomy; per-tenant enablement |
+| D7 | Budget defaults for app users | Package defaults 10/12/2/60 or product-specific values |
+| D8 | Pilot mode preset | `assist` (recommended) vs `manual` for first release |
+
+## 11. Test plan
+
+**Package (exists, green)**: 165 tests across 8 files covering codec
+strictness/clamping/v0 migration, fail-closed engine, floors, budget boundaries,
+queue FIFO serialization, use-after-close, quarantine, restart round-trips
+(InMemory + SharedPreferences), forged-approval rejection, audit integrity.
+
+**App-side pilot tests (to implement with the pilot, after authorization)**:
+1. *Wiring*: container exposes one initialized store; `settings` loads defaults on
+   first boot; re-boot adopts persisted settings.
+2. *Pilot authorization matrix*: for both pilot ops and all 16 others, assert the
+   controller decision matches §9 acceptance criterion 1 in `assist` and `manual`.
+3. *No-mutation invariant*: hash all Hive boxes before/after a full pilot run —
+   unchanged.
+4. *Approval UX*: dialog renders request fields; Confirm → `granted` + audit;
+   Cancel → `denied` + audit; forged request → `StateError`, no `approvalGranted`
+   entry.
+5. *Persistence failure*: adapter throwing → danger SnackBar + telemetry, in-memory
+   settings unchanged (mirrors package contract).
+6. *Quarantine UX*: pre-seed corrupted storage → app boots with defaults and shows
+   quarantine evidence in the run log surface.
+7. *Boundary safety*: autonomy imports appear only in `di.dart` +
+   `lib/app/shared/autonomy_*`; no `package:autonomy/src/` imports (lint/arch test).
+
+Gate for every change: `dart format --set-exit-if-changed`, `dart analyze`,
+`flutter test` in `autonomy/`; `flutter test` in app root.

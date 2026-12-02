@@ -218,5 +218,23 @@ void main() {
       expect(restored.operation, AutonomyOperation.prMerging);
       expect(restored.reason, 'Test reason');
     });
+
+    test('ApprovalRequest.fromJson rejects unknown operation (Phase 8)', () {
+      expect(
+        () => ApprovalRequest.fromJson({
+          'operation': 'notAnOperation',
+          'reason': 'test',
+          'requestedAt': DateTime(2024, 1, 1).toIso8601String(),
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => ApprovalRequest.fromJson({
+          'reason': 'test',
+          'requestedAt': DateTime(2024, 1, 1).toIso8601String(),
+        }),
+        throwsA(isA<Exception>()),
+      );
+    });
   });
 }

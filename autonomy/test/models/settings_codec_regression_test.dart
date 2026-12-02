@@ -392,5 +392,44 @@ void main() {
       expect(decoded.mode, AutonomyMode.assist);
       expect(decoded.editableOperations, ModeTemplates.assist);
     });
+
+    test('decoded settings collections are unmodifiable (Phase 8)', () {
+      final settings = codec.decode({
+        'schemaVersion': 1,
+        'mode': 'assist',
+        'permissions': ['taskExecution'],
+        'approvals': {'taskExecution': 'requireApproval'},
+      });
+      expect(
+        () => settings.editableOperations.add(AutonomyOperation.gitCommit),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => settings.operationPolicies[AutonomyOperation.taskExecution] =
+            ApprovalPolicy.notRequired,
+        throwsUnsupportedError,
+      );
+      expect(settings.editableOperations, {AutonomyOperation.taskExecution});
+      expect(
+        settings.operationPolicies[AutonomyOperation.taskExecution],
+        ApprovalPolicy.requireApproval,
+      );
+    });
+
+    test('non-numeric schemaVersion is rejected (Phase 8)', () {
+      expect(
+        () => codec.decode({'schemaVersion': true, 'mode': 'manual'}),
+        throwsFormatException,
+      );
+      expect(
+        () => codec.decode({'schemaVersion': '1', 'mode': 'manual'}),
+        throwsFormatException,
+      );
+    });
+
+    test('integral-double schemaVersion is accepted (Phase 8)', () {
+      final settings = codec.decode({'schemaVersion': 1.0, 'mode': 'manual'});
+      expect(settings.mode, AutonomyMode.manual);
+    });
   });
 }

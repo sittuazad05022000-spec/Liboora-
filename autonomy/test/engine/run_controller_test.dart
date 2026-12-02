@@ -45,6 +45,21 @@ void main() {
       expect(() => controller.recordFixAttempt(), throwsStateError);
       expect(() => controller.budget, throwsStateError);
     });
+
+    test('operations after end throw', () {
+      final controller = AutonomyRunController(
+        settings: AutonomySettings.defaults(),
+      );
+      controller.start();
+      controller.end();
+      expect(() => controller.authorize(AutonomyOperation.taskExecution),
+          throwsStateError);
+      expect(() => controller.beginTask(), throwsStateError);
+      expect(() => controller.endTask(), throwsStateError);
+      expect(() => controller.recordStep(), throwsStateError);
+      expect(() => controller.recordFixAttempt(), throwsStateError);
+      expect(() => controller.budget, throwsStateError);
+    });
   });
 
   group('AutonomyRunController authorization', () {
@@ -210,6 +225,82 @@ void main() {
       expect(controller.recordFixAttempt(), true);
       expect(controller.recordFixAttempt(), false);
       controller.endTask();
+      controller.end();
+    });
+  });
+
+  group('AutonomyRunController approval resolution integrity (Phase 8)', () {
+    test('forged request never issued by this run is rejected', () {
+      final auditLog = AuditLog();
+      final controller = AutonomyRunController(
+        settings:
+            ModeTemplates.createSettingsForMode(AutonomyMode.unrestricted),
+        auditLog: auditLog,
+      );
+      controller.start();
+      final forged = ApprovalRequest(
+        operation: AutonomyOperation.gitPush,
+        reason: 'forged',
+        requestedAt: DateTime.now(),
+      );
+      expect(
+        () => controller.resolveApproval(forged, true),
+        throwsStateError,
+      );
+      expect(
+        auditLog.entries.any((e) => e.message.contains('approval granted')),
+        false,
+        reason: 'Forged approvals must never be audited as granted',
+      );
+      controller.end();
+    });
+
+    test('request from a previous run is rejected after restart', () {
+      final controller = AutonomyRunController(
+        settings:
+            ModeTemplates.createSettingsForMode(AutonomyMode.unrestricted),
+      );
+      controller.start();
+      final result = controller.authorize(AutonomyOperation.gitPush);
+      final request = (result as RequiresApproval).request;
+      expect(controller.resolveApproval(request, true),
+          ApprovalResolution.granted);
+      controller.end();
+
+      controller.start();
+      expect(
+        () => controller.resolveApproval(request, true),
+        throwsStateError,
+      );
+      controller.end();
+    });
+
+    test('resolveApproval before start throws', () {
+      final controller = AutonomyRunController(
+        settings:
+            ModeTemplates.createSettingsForMode(AutonomyMode.unrestricted),
+      );
+      final request = ApprovalRequest(
+        operation: AutonomyOperation.gitPush,
+        reason: 'test',
+        requestedAt: DateTime.now(),
+      );
+      expect(
+        () => controller.resolveApproval(request, true),
+        throwsStateError,
+      );
+    });
+
+    test('issued request resolves exactly as authorized', () {
+      final controller = AutonomyRunController(
+        settings:
+            ModeTemplates.createSettingsForMode(AutonomyMode.unrestricted),
+      );
+      controller.start();
+      final result = controller.authorize(AutonomyOperation.prMerging);
+      final request = (result as RequiresApproval).request;
+      expect(controller.resolveApproval(request, true),
+          ApprovalResolution.granted);
       controller.end();
     });
   });

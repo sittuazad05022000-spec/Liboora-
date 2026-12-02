@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:autonomy/autonomy.dart';
 
@@ -267,6 +269,39 @@ void main() {
       expect(json, isA<List>());
       expect(json.length, 1);
       expect(json.first['type'], 'operationApproved');
+    });
+
+    test('onEntry callback fires for every recorded entry (Phase 8)', () {
+      final seen = <AuditEntry>[];
+      final auditLog = AuditLog(onEntry: seen.add);
+      auditLog.recordOperationApproved('taskExecution', 'details');
+      auditLog.recordOperationBlocked('gitPush', 'hard approval');
+      expect(seen, hasLength(2));
+      expect(seen[0].type, AuditEntryType.operationApproved);
+      expect(seen[1].type, AuditEntryType.operationBlocked);
+    });
+
+    test('AuditEntry JSON roundtrip preserves type and metadata (Phase 8)', () {
+      final auditLog = AuditLog();
+      auditLog.recordBudgetExceeded('tasks', 15, 10);
+      final json = auditLog.toJsonList().single;
+      final jsonString = jsonEncode(json);
+      final restored = AuditEntry.fromJson(
+        jsonDecode(jsonString) as Map<String, dynamic>,
+      );
+      expect(restored.type, AuditEntryType.budgetExceeded);
+      expect(restored.message, contains('tasks'));
+      expect(restored.metadata?['current'], 15);
+      expect(restored.metadata?['max'], 10);
+    });
+
+    test('AuditEntry.fromJson falls back for unknown type (Phase 8)', () {
+      final restored = AuditEntry.fromJson(const {
+        'type': 'notAType',
+        'message': 'legacy',
+      });
+      expect(restored.type, AuditEntryType.storageAnomaly);
+      expect(restored.message, 'legacy');
     });
   });
 }

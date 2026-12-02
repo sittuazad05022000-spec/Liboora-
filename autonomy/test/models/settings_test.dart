@@ -86,6 +86,33 @@ void main() {
       final restored = AutonomyBudget.fromJson(json);
       expect(restored, equals(budget));
     });
+
+    test('fromJson tolerates integral doubles (Phase 8)', () {
+      final budget = AutonomyBudget.fromJson(const {
+        'maxTasksPerRun': 500.0,
+        'maxStepsPerTask': 200.0,
+        'maxFixAttempts': 3.0,
+        'maxRunMinutes': 300.0,
+      });
+      expect(
+          budget,
+          equals(const AutonomyBudget(
+            maxTasksPerRun: 500,
+            maxStepsPerTask: 200,
+            maxFixAttempts: 3,
+            maxRunMinutes: 300,
+          )));
+    });
+
+    test('fromJson falls back to defaults for non-numeric values (Phase 8)',
+        () {
+      final budget = AutonomyBudget.fromJson(const {
+        'maxTasksPerRun': 'lots',
+        'maxRunMinutes': null,
+      });
+      expect(budget.maxTasksPerRun, 10);
+      expect(budget.maxRunMinutes, 60);
+    });
   });
 
   group('ModeTemplates', () {

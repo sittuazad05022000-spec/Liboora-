@@ -51,8 +51,8 @@ class SettingsCodec {
         : _decodeBudget(_requireMap(budgetRaw, 'budget'));
     return AutonomySettings(
       mode: mode,
-      editableOperations: editableOperations,
-      operationPolicies: operationPolicies,
+      editableOperations: Set.unmodifiable(editableOperations),
+      operationPolicies: Map.unmodifiable(operationPolicies),
       budget: budget,
     );
   }
@@ -75,8 +75,8 @@ class SettingsCodec {
         : _decodeBudget(_requireMap(budgetRaw, 'budget'));
     return AutonomySettings(
       mode: mode,
-      editableOperations: editableOperations,
-      operationPolicies: operationPolicies,
+      editableOperations: Set.unmodifiable(editableOperations),
+      operationPolicies: Map.unmodifiable(operationPolicies),
       budget: budget,
     );
   }

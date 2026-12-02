@@ -42,10 +42,10 @@ class ApprovalRequest {
       };
 
   factory ApprovalRequest.fromJson(Map<String, dynamic> json) {
-    final opName = json['operation'] as String;
+    final opName = json['operation'] as String?;
     final operation = AutonomyOperation.values.firstWhere(
       (o) => o.name == opName,
-      orElse: () => AutonomyOperation.taskExecution,
+      orElse: () => throw FormatException('Unknown operation: $opName'),
     );
     return ApprovalRequest(
       operation: operation,

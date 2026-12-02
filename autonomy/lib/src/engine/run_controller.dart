@@ -13,6 +13,7 @@ class AutonomyRunController {
   final void Function(String record)? onRunRecord;
   final ApprovalEngine _engine;
   final DateTime Function() _clock;
+  final Set<ApprovalRequest> _issuedRequests = {};
   BudgetTracker? _budget;
   var _isRunning = false;
 
@@ -54,6 +55,7 @@ class AutonomyRunController {
     }
     _isRunning = false;
     _budget = null;
+    _issuedRequests.clear();
     onRunRecord?.call('run:end');
   }
 
@@ -92,6 +94,7 @@ class AutonomyRunController {
             blocked.operation.name, blocked.reason);
         onRunRecord?.call('${blocked.operation.name}:blocked');
       case final RequiresApproval requiresApproval:
+        _issuedRequests.add(requiresApproval.request);
         auditLog?.recordApprovalRequested(
           requiresApproval.operation.name,
           requiresApproval.request.reason,
@@ -126,6 +129,14 @@ class AutonomyRunController {
     ApprovalRequest request,
     bool approved,
   ) {
+    if (!_isRunning) {
+      throw StateError('Run not started');
+    }
+    if (!_issuedRequests.contains(request)) {
+      throw StateError(
+        'Approval request was not issued during the current run',
+      );
+    }
     if (approved) {
       auditLog?.recordOperationApproved(
         request.operation.name,

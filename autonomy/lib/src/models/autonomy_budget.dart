@@ -33,11 +33,17 @@ class AutonomyBudget {
       };
 
   factory AutonomyBudget.fromJson(Map<String, dynamic> json) {
+    int read(String key, int fallback) {
+      final value = json[key];
+      if (value is num) return value.toInt();
+      return fallback;
+    }
+
     return AutonomyBudget(
-      maxTasksPerRun: json['maxTasksPerRun'] as int? ?? 10,
-      maxStepsPerTask: json['maxStepsPerTask'] as int? ?? 12,
-      maxFixAttempts: json['maxFixAttempts'] as int? ?? 2,
-      maxRunMinutes: json['maxRunMinutes'] as int? ?? 60,
+      maxTasksPerRun: read('maxTasksPerRun', 10),
+      maxStepsPerTask: read('maxStepsPerTask', 12),
+      maxFixAttempts: read('maxFixAttempts', 2),
+      maxRunMinutes: read('maxRunMinutes', 60),
     );
   }
 

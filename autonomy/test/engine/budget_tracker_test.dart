@@ -145,4 +145,104 @@ void main() {
       expect(tracker.beginTask(), false);
     });
   });
+
+  group('BudgetTracker readiness getters (Phase 8)', () {
+    test('canBeginTask is false while a task is open', () {
+      final tracker = BudgetTracker(budget: const AutonomyBudget());
+      expect(tracker.canBeginTask, true);
+      tracker.beginTask();
+      expect(tracker.canBeginTask, false);
+      tracker.endTask();
+      expect(tracker.canBeginTask, true);
+    });
+
+    test('canBeginTask is false at the task limit', () {
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxTasksPerRun: 2),
+      );
+      tracker.beginTask();
+      tracker.endTask();
+      expect(tracker.canBeginTask, true);
+      tracker.beginTask();
+      tracker.endTask();
+      expect(tracker.canBeginTask, false);
+      expect(tracker.beginTask(), false);
+    });
+
+    test('canRecordStep is false at the step limit', () {
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxStepsPerTask: 2),
+      );
+      expect(tracker.canRecordStep, false, reason: 'no task open');
+      tracker.beginTask();
+      expect(tracker.canRecordStep, true);
+      tracker.recordStep();
+      tracker.recordStep();
+      expect(tracker.canRecordStep, false);
+      expect(tracker.recordStep(), false);
+    });
+
+    test('canRecordFixAttempt is false at the fix limit', () {
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxFixAttempts: 1),
+      );
+      expect(tracker.canRecordFixAttempt, false, reason: 'no task open');
+      tracker.beginTask();
+      expect(tracker.canRecordFixAttempt, true);
+      tracker.recordFixAttempt();
+      expect(tracker.canRecordFixAttempt, false);
+      expect(tracker.recordFixAttempt(), false);
+    });
+
+    test('time-exhausted run reports all getters closed', () {
+      var now = DateTime(2026, 1, 1, 12);
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxRunMinutes: 10),
+        clock: () => now,
+      );
+      tracker.beginTask();
+      now = now.add(const Duration(minutes: 10));
+      expect(tracker.isTimeExhausted, true);
+      expect(tracker.canBeginTask, false);
+      expect(tracker.canRecordStep, false);
+      expect(tracker.canRecordFixAttempt, false);
+      tracker.endTask();
+      expect(tracker.canBeginTask, false);
+    });
+  });
+
+  group('BudgetTracker degenerate budgets fail closed (Phase 8)', () {
+    test('zero maxTasksPerRun blocks every task and audits', () {
+      final auditLog = AuditLog();
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxTasksPerRun: 0),
+        auditLog: auditLog,
+      );
+      expect(tracker.beginTask(), false);
+      expect(tracker.isTaskOpen, false);
+      expect(
+        auditLog.entries.any((e) => e.type == AuditEntryType.budgetExceeded),
+        true,
+      );
+    });
+
+    test('zero maxRunMinutes is exhausted immediately', () {
+      var now = DateTime(2026, 1, 1, 12);
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxRunMinutes: 0),
+        clock: () => now,
+      );
+      expect(tracker.isTimeExhausted, true);
+      expect(tracker.beginTask(), false);
+    });
+
+    test('zero maxStepsPerTask blocks steps but allows task open', () {
+      final tracker = BudgetTracker(
+        budget: const AutonomyBudget(maxStepsPerTask: 0),
+      );
+      expect(tracker.beginTask(), true);
+      expect(tracker.recordStep(), false);
+      tracker.endTask();
+    });
+  });
 }

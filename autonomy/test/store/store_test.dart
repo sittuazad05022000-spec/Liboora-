@@ -233,6 +233,138 @@ void main() {
       expect(persistence.writes.last, contains('"maxTasksPerRun":14'));
     });
   });
+
+  group('Store durability audit (Phase 8)', () {
+    test('queued writes execute in strict FIFO order under variable latency',
+        () async {
+      final persistence = _JitteredPersistence();
+      final store = AutonomyStore(persistence: persistence);
+      await store.initialize();
+      final pending = <Future<void>>[
+        store.saveSettings(
+          AutonomySettings.defaults()
+              .copyWith(budget: const AutonomyBudget(maxTasksPerRun: 1)),
+        ),
+        store.saveSettings(
+          AutonomySettings.defaults()
+              .copyWith(budget: const AutonomyBudget(maxTasksPerRun: 2)),
+        ),
+        store.saveSettings(
+          AutonomySettings.defaults()
+              .copyWith(budget: const AutonomyBudget(maxTasksPerRun: 3)),
+        ),
+      ];
+      await store.close();
+      await Future.wait(pending);
+      expect(
+        persistence.writes
+            .map((w) =>
+                RegExp(r'"maxTasksPerRun":(\d+)').firstMatch(w)!.group(1))
+            .toList(),
+        ['1', '2', '3'],
+        reason: 'Writes must persist in enqueue order, not completion order',
+      );
+    });
+
+    test('saveSettings after close throws StateError', () async {
+      final store = AutonomyStore(persistence: InMemoryPersistence());
+      await store.initialize();
+      await store.close();
+      expect(
+        () => store.saveSettings(AutonomySettings.defaults()),
+        throwsStateError,
+      );
+    });
+
+    test('updateSettings after close throws StateError', () async {
+      final store = AutonomyStore(persistence: InMemoryPersistence());
+      await store.initialize();
+      await store.close();
+      await expectLater(
+        store.updateSettings(AutonomySettings.defaults()),
+        throwsStateError,
+      );
+    });
+
+    test('initialize after close throws StateError', () async {
+      final store = AutonomyStore(persistence: InMemoryPersistence());
+      await store.initialize();
+      await store.close();
+      await expectLater(store.initialize(), throwsStateError);
+    });
+
+    test('JSON with trailing garbage is quarantined, not silently decoded',
+        () async {
+      final persistence = InMemoryPersistence();
+      await persistence.write(
+        '{"schemaVersion":1,"mode":"assist"} trailing garbage',
+      );
+      final store = AutonomyStore(persistence: persistence);
+      await store.initialize();
+      expect(store.settings, AutonomySettings.defaults());
+      expect(
+        store.auditLog.entries
+            .any((e) => e.type == AuditEntryType.corruptionQuarantine),
+        true,
+      );
+      await store.close();
+    });
+
+    test('JSON array root is quarantined', () async {
+      final persistence = InMemoryPersistence();
+      await persistence.write('[1,2,3]');
+      final store = AutonomyStore(persistence: persistence);
+      await store.initialize();
+      expect(store.settings, AutonomySettings.defaults());
+      expect(
+        store.auditLog.entries
+            .any((e) => e.type == AuditEntryType.corruptionQuarantine),
+        true,
+      );
+      await store.close();
+    });
+
+    test('JSON scalar root is quarantined', () async {
+      final persistence = InMemoryPersistence();
+      await persistence.write('"just a string"');
+      final store = AutonomyStore(persistence: persistence);
+      await store.initialize();
+      expect(store.settings, AutonomySettings.defaults());
+      expect(
+        store.auditLog.entries
+            .any((e) => e.type == AuditEntryType.corruptionQuarantine),
+        true,
+      );
+      await store.close();
+    });
+
+    test('exponent notation budgets decode via standard JSON semantics',
+        () async {
+      final persistence = InMemoryPersistence();
+      await persistence.write(
+        '{"schemaVersion":1,"mode":"manual","permissions":["taskExecution"],'
+        '"approvals":{"taskExecution":"notRequired"},'
+        '"budget":{"maxTasksPerRun":1e1}}',
+      );
+      final store = AutonomyStore(persistence: persistence);
+      await store.initialize();
+      expect(store.settings.budget.maxTasksPerRun, 10);
+      await store.close();
+    });
+
+    test('runRecords are capped to prevent unbounded memory growth', () async {
+      final store = AutonomyStore(persistence: InMemoryPersistence());
+      await store.initialize();
+      for (var i = 0; i < AutonomyStore.maxRunRecords + 5; i++) {
+        store.appendRunRecord('record_$i');
+      }
+      expect(store.runRecords, hasLength(AutonomyStore.maxRunRecords));
+      expect(store.runRecords.first, 'record_5');
+      expect(
+          store.runRecords.last, 'record_${AutonomyStore.maxRunRecords + 4}');
+      await store.close();
+    });
+  });
 }
 
 class _FailingPersistence implements Persistence {
@@ -262,6 +394,27 @@ class _RecordingPersistence implements Persistence {
 
   @override
   Future<void> write(String data) async {
+    writes.add(data);
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+class _JitteredPersistence implements Persistence {
+  final List<String> writes = [];
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<String?> read() async => writes.isEmpty ? null : writes.last;
+
+  @override
+  Future<void> write(String data) async {
+    final match = RegExp(r'"maxTasksPerRun":(\d+)').firstMatch(data);
+    final n = match == null ? 0 : int.parse(match.group(1)!);
+    await Future<void>.delayed(Duration(milliseconds: 30 - n * 10));
     writes.add(data);
   }
 

@@ -97,8 +97,8 @@ analogue today; enforcement still active via floors/hard approval.
 
 | AutonomyOperation | Liboora surface (evidence) | Mapping status |
 |---|---|---|
-| `taskPlanning` | pilot: plan-only run narration (no domain mutation) | **ACTIVE** (pilot) |
-| `architectureReview` | pilot: review-only run narration (no domain mutation) | **ACTIVE** (pilot) |
+| `taskPlanning` | pilot: plan-only run narration (no domain mutation) | **ACTIVE** (pilot; in `ModeTemplates.assist`) |
+| `architectureReview` | pilot: review-only run narration (no domain mutation) | **ACTIVE** (pilot; requires D8a preset override — `architectureReview ∉ ModeTemplates.assist`, see decision record) |
 | `taskExecution` | `InProcessJobRuntime.submit` (`lib/platform/services/services.dart` L100+) | CANDIDATE [D2] |
 | `autoContinue` | `OfflineSyncEngine` auto-flush of `QueuedMutation`s | CANDIDATE [D2] |
 | `documentationUpdates` | none (no docs generation feature) | RESERVED [D2] |
@@ -109,7 +109,9 @@ analogue today; enforcement still active via floors/hard approval.
 
 Permission preset mapping (mode → what the app would expose):
 - `manual` → autonomy surface visible, runs only on explicit start (engine gate).
-- `assist` → pilot read-only ops allowed; everything else requires approval.
+- `assist` → pilot read-only ops allowed per the D8a preset sub-decision
+  (`taskPlanning` is in the assist template; `architectureReview` needs the
+  assist-derived override or per-use approval); everything else requires approval.
 - `semiAutonomous` / `fullyAutonomous` / `unrestricted` → **disabled in UI for the
   pilot** [D3]; templates remain frozen in the package.
 
@@ -238,8 +240,10 @@ Proposed changes (all require authorization before implementation):
 | `test/` (app) | wiring + widget tests per §10 |
 
 **Acceptance criteria**
-1. `taskPlanning`/`architectureReview` authorize as `Allowed` in `assist` mode
-   inside a started run; every other op returns `RequiresApproval`/`Blocked`.
+1. `taskPlanning` authorizes as `Allowed` in `assist` mode inside a started run;
+   `architectureReview` is `Allowed` only under the D8a-2 preset override, otherwise
+   `RequiresApproval` (fail-closed — `architectureReview ∉ ModeTemplates.assist`);
+   every other op returns `RequiresApproval`/`Blocked`.
 2. A pilot run cannot mutate any Hive box (test asserts store contents unchanged).
 3. Approval denial path leaves zero `approvalGranted` audit entries for that request.
 4. Kill-and-restart: settings survive via the chosen persistence and quarantine a

@@ -1,10 +1,10 @@
 # Liboora ↔ Autonomy Integration Design (Phase 9 — design only, not implemented)
 
-Status: **DESIGN**. No app code has been changed. Autonomy remains a standalone Dart
-package at `autonomy/` (never moved into `lib/`). Implementation requires separate
-explicit authorization. Frozen API surface: see `docs/api_contract.md`.
-
-Unresolved items are marked **[PO-DECISION Dx]** and listed in §10.
+Status: **APPROVED FOR PILOT** — decisions D1–D8 + D8a approved by the Product Owner
+on 2026-12-02; see `docs/phase9_decision_record.md` (approval block). No app code has
+been changed. Autonomy remains a standalone Dart package at `autonomy/` (never moved
+into `lib/`). Implementation (Phase 10) still requires separate explicit
+authorization. Frozen API surface: see `docs/api_contract.md`.
 
 ---
 
@@ -68,13 +68,15 @@ rank 8  lib/bootstrap/di.dart      (AppContainer — composition root, sole wiri
 │  autonomy package (path dependency, standalone)                │
 │                                                                │
 │  AutonomyStore ── owns ──> Persistence port                    │
-│      │                          ├── SharedPreferencesPersistence │
-│      │                          └── [D1] HiveAutonomyPersistence │
+│      │                          └── SharedPreferencesPersistence │
+│      │                              (D1 approved: Option A;       │
+│      │                               Hive adapter rejected for    │
+│      │                               the initial pilot)           │
 │      ├── settings snapshots ──> AutonomyRunController          │
 │      │                            ├── ApprovalEngine           │
 │      │                            │     └── SecurityFloors     │
 │      │                            └── BudgetTracker            │
-│      └── auditLog ──> AuditLog ── (onEntry) ── [D5] AuditTrail   │
+│      └── auditLog ──> AuditLog ── (onEntry) ── [D5 approved] AuditTrail │
 └────────────────────────────────────────────────────────────────┘
           ▼
 rank 0  packages/liboora_contracts  (only if D1/D5 adapters chosen)
@@ -97,8 +99,8 @@ analogue today; enforcement still active via floors/hard approval.
 
 | AutonomyOperation | Liboora surface (evidence) | Mapping status |
 |---|---|---|
-| `taskPlanning` | pilot: plan-only run narration (no domain mutation) | **ACTIVE** (pilot; in `ModeTemplates.assist`) |
-| `architectureReview` | pilot: review-only run narration (no domain mutation) | **ACTIVE** (pilot; requires D8a preset override — `architectureReview ∉ ModeTemplates.assist`, see decision record) |
+| `taskPlanning` | pilot: plan-only run narration (no domain mutation) | **ACTIVE** (pilot; in `ModeTemplates.assist` → `Allowed` in started runs) |
+| `architectureReview` | pilot: review-only run narration (no domain mutation) | **ACTIVE surface mapping, approval-gated** — D8a-1 approved: `ModeTemplates.assist` used exactly as defined (`architectureReview ∉` assist) ⇒ `RequiresApproval`, resolved per use via the §5 dialog |
 | `taskExecution` | `InProcessJobRuntime.submit` (`lib/platform/services/services.dart` L100+) | CANDIDATE [D2] |
 | `autoContinue` | `OfflineSyncEngine` auto-flush of `QueuedMutation`s | CANDIDATE [D2] |
 | `documentationUpdates` | none (no docs generation feature) | RESERVED [D2] |
@@ -109,11 +111,12 @@ analogue today; enforcement still active via floors/hard approval.
 
 Permission preset mapping (mode → what the app would expose):
 - `manual` → autonomy surface visible, runs only on explicit start (engine gate).
-- `assist` → pilot read-only ops allowed per the D8a preset sub-decision
-  (`taskPlanning` is in the assist template; `architectureReview` needs the
-  assist-derived override or per-use approval); everything else requires approval.
-- `semiAutonomous` / `fullyAutonomous` / `unrestricted` → **disabled in UI for the
-  pilot** [D3]; templates remain frozen in the package.
+- `assist` → **D8a-1 approved**: `ModeTemplates.assist` exactly as defined —
+  `taskPlanning` is `Allowed` in started runs; `architectureReview` (not in the
+  assist template) is approval-gated (`RequiresApproval`, resolved per use);
+  everything else requires approval or is blocked (fail-closed).
+- `semiAutonomous` / `fullyAutonomous` / `unrestricted` → **hidden in the UI for the
+  pilot** (D3 approved); templates remain frozen in the package.
 
 ## 5. Human approval & denial workflow
 
@@ -142,10 +145,11 @@ Rules:
   again (which re-audits).
 - While a request is pending, the run pauses (app-side wait; the controller has no
   timers — package is fully synchronous).
-- **[PO-DECISION D4]** unresolved: request expiry/timeout, who may approve (role
-  restriction — Owner/Manager only?), bulk approval, notification when app is
-  backgrounded, and whether denial of a hard-approval op should lock further requests
-  in the run.
+- **[PO-DECISION D4 — APPROVED]**: write-approval UX is deferred; read-only pilot
+  only. The §5 Confirm/Cancel dialog ships solely for approval-gated
+  `architectureReview` requests. Request expiry/timeout, approver roles beyond D6,
+  batch approvals, and denial side-effects are out of pilot scope and require a new
+  PO decision.
 
 ## 6. App lifecycle, persistence ownership, error handling
 
@@ -153,13 +157,13 @@ Rules:
 - `AppContainer` owns exactly one `AutonomyStore` (constructed in `di.dart`,
   injected like every other service). The app never constructs a second store.
 - The store owns its persistence adapter. Two options:
-  - **Option A (current)**: `SharedPreferencesPersistence` (package-owned key
+- **Option A (current, D1 APPROVED)**: `SharedPreferencesPersistence` (package-owned key
     `autonomy_settings_v1`). Zero new app code; key lives outside Hive.
-  - **Option B [D1, recommended]**: new `HiveAutonomyPersistence` adapter in
+  - **Option B [rejected for the initial pilot]**: new `HiveAutonomyPersistence` adapter in
     `lib/platform/data/` implementing the package's `Persistence` port on top of
     `DurableKeyValueStore` with namespace `'autonomy'` (key `autonomy::settings_v1`),
     matching the app's storage convention. Adapter is ~30 lines, app-side only;
-    package stays standalone.
+    package stays standalone. Requires a new PO decision plus an A→B migration.
 
 **Lifecycle**
 - `main()`: after the Hive box opens and before `LiboraaApp`, `store.initialize()`.
@@ -184,17 +188,19 @@ Current package audit surface: `AuditLog` (in-memory, 500 cap, `onEntry` callbac
 typed entries with metadata) + `runRecords` (raw strings, 500 cap).
 
 Gap: no correlation ID tying an audit entry to a concrete Liboora operation/job.
-Proposed association design (package extension — needs authorization, [D5]):
+Proposed association design (package extension — **D5 APPROVED: Option B**, subject
+to verified AuditTrail API compatibility; no audit persistence expansion):
 1. **Correlation convention (no code change needed for the pilot)**: app passes
    human-readable details via existing fields — `runRecords` entries
    `'<runId>:<op>:<decision>'` and `AuditLog` messages already carry operation names.
-2. **Contract extension (Phase 10 candidate)**: optional `correlationId` /
+2. **Contract extension (Phase 10 candidate, D5 APPROVED)**: optional `correlationId` /
    `runId` in `AuditEntry.metadata` and a `runId` on `AutonomyRunController`,
    plumbed into every `record*` call. Purely additive; schema unaffected.
 3. **Bridge**: app-side subscription `store.auditLog.onEntry` → `AuditTrail`
    (EventBus) with `liboora.autonomy.*` fact names, so autonomy decisions appear in
-   the existing immutable audit trail. `[D5]` whether autonomy audit should also be
-   persisted (today it is memory-only).
+   the existing immutable audit trail. **D5 APPROVED with constraint**: bridge
+   subject to verified AuditTrail fact-API compatibility before implementation;
+   no audit persistence expansion (audit stays memory-only).
 
 ## 8. Security boundaries
 
@@ -220,8 +226,12 @@ Must **never** bypass authorization (enforced in-package, non-configurable):
      partially applied.
   7. The package performs no I/O beyond the injected `Persistence`; no network.
 
-**[PO-DECISION D6]** whether autonomy availability is role-restricted
-(Owner-only? Owner+Manager?) and per-tenant.
+**[PO-DECISION D6 — APPROVED]** autonomy availability is **Owner-only for the
+initial pilot**; no student, parent or manager access. Package has no role concept —
+roles are enforced app-side at the surface entry point, consistent with the
+`PolicyDecisionPoint` precedent (authority enforced away from UI internals); the
+pilot surface must never be reachable from student/parent boundaries. Per-tenant
+enablement is not approved for the pilot.
 
 ## 9. Minimal first-integration pilot (read-only) — design
 
@@ -233,35 +243,42 @@ Proposed changes (all require authorization before implementation):
 | File | Change |
 |---|---|
 | `pubspec.yaml` | add `autonomy: {path: autonomy}` |
-| `lib/bootstrap/di.dart` | construct `AutonomyStore` (Option A or B per [D1]), `initialize()` in `main()`, expose via container |
+| `lib/bootstrap/di.dart` | construct `AutonomyStore` (D1 approved: Option A — `SharedPreferencesPersistence`), `initialize()` in `main()`, expose via container |
 | `lib/app/shared/autonomy_controller.dart` (new) | `ChangeNotifier`: exposes `settings`, `isRunning`, `pendingApproval`, `runRecords`; wraps controller lifecycle `try/finally end()` |
-| `lib/app/shared/autonomy_settings_page.dart` (new, role-neutral) | mode display, budget display, run log (`store.runRecords`), run start/end — reachable from `AccountSheet` (avoids the role-branching ban) [D3] |
+| `lib/app/shared/autonomy_settings_page.dart` (new, role-neutral) | mode display, budget display, run log (`store.runRecords`), run start/end — reachable from `AccountSheet` only for the Owner role (D3 placement + D6 Owner-only approved; avoids the role-branching ban) |
 | `lib/app/shared/autonomy_approval_dialog.dart` (new) | approval UX per §5 |
 | `test/` (app) | wiring + widget tests per §10 |
 
 **Acceptance criteria**
-1. `taskPlanning` authorizes as `Allowed` in `assist` mode inside a started run;
-   `architectureReview` is `Allowed` only under the D8a-2 preset override, otherwise
-   `RequiresApproval` (fail-closed — `architectureReview ∉ ModeTemplates.assist`);
-   every other op returns `RequiresApproval`/`Blocked`.
+1. `taskPlanning` authorizes as `Allowed` in `assist` mode inside a started run
+   (D8a-1: `ModeTemplates.assist` exactly as defined); `architectureReview` is
+   approval-gated — `RequiresApproval`, resolved per use via the §5 dialog; every
+   other op returns `RequiresApproval`/`Blocked`.
 2. A pilot run cannot mutate any Hive box (test asserts store contents unchanged).
 3. Approval denial path leaves zero `approvalGranted` audit entries for that request.
 4. Kill-and-restart: settings survive via the chosen persistence and quarantine a
    corrupted payload (package tests already prove both).
 5. All existing app tests + autonomy suite (165 tests) remain green.
 
-## 10. Decisions requiring Product Owner approval
+## 10. Decisions — RESOLVED (approved by the Product Owner, 2026-12-02)
 
-| # | Decision | Options / recommendation |
-|---|---|---|
-| D1 | Persistence backing | A: package `SharedPreferencesPersistence` (status quo) vs B (recommended): app-side Hive adapter, namespace `'autonomy'`, matching app convention |
-| D2 | Operation mapping scope | Which `CANDIDATE`/`RESERVED` ops become product requirements (taskExecution→JobRuntime? autoContinue→sync flush?). Default: none beyond the pilot |
-| D3 | Pilot scope & UI placement | Authorize §9 file list; settings surface inside `AccountSheet` vs a new role-neutral destination; higher modes visible-but-disabled vs hidden |
-| D4 | Approval UX policy | Who may approve (role), request expiry/timeout, batch approvals, denial side-effects |
-| D5 | Audit association extension | Add `runId`/`correlationId` metadata + AuditTrail bridge; persist audit or keep memory-only |
-| D6 | Role/tenant availability | Which roles may run autonomy; per-tenant enablement |
-| D7 | Budget defaults for app users | Package defaults 10/12/2/60 or product-specific values |
-| D8 | Pilot mode preset | `assist` (recommended) vs `manual` for first release |
+All decisions D1–D8 + D8a are **APPROVED**; the authoritative record with options,
+consequences, and the approval block is `docs/phase9_decision_record.md`. Summary:
+
+| # | Approved decision |
+|---|---|
+| D1 | Option A — `SharedPreferencesPersistence` initially |
+| D2 | Pilot operations only (`taskPlanning`, `architectureReview` mapped); all others RESERVED and fail-closed |
+| D3 | Read-only pilot; AccountSheet placement; higher autonomy modes hidden |
+| D4 | Defer write-approval UX; read-only pilot only |
+| D5 | Option B — `runId`/`correlationId` metadata + AuditTrail bridge, subject to verified API compatibility; no audit persistence expansion |
+| D6 | Owner-only access for the initial pilot; no student, parent or manager access |
+| D7 | Package budget defaults 10/12/2/60 |
+| D8 | Assist mode |
+| D8a | Option 1 — `ModeTemplates.assist` exactly as defined; `architectureReview` stays approval-gated (no custom preset) |
+
+Any change to these decisions (e.g. expanding the operation set, Hive persistence,
+write-approval UX, broader roles) requires a **new** PO decision.
 
 ## 11. Test plan
 

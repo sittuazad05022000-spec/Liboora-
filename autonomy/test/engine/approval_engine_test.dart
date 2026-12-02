@@ -87,6 +87,98 @@ void main() {
     });
   });
 
+  group('Fail-closed authorization (regression)', () {
+    test('ungranted editable ops require approval when policies are absent',
+        () {
+      const settings = AutonomySettings(
+        mode: AutonomyMode.assist,
+        editableOperations: {},
+        operationPolicies: {},
+      );
+      for (final op in AutonomyOperation.values) {
+        final result =
+            engine.evaluate(op, settings, isExplicitlyStartedRun: true);
+        if (op.isSecurityFloor) {
+          expect(result, isA<Blocked>(),
+              reason: '${op.name} must stay blocked by security floor');
+        } else {
+          expect(result, isA<RequiresApproval>(),
+              reason: '${op.name} must fail closed when not granted');
+        }
+      }
+    });
+
+    test('decoded settings with missing approvals fail closed', () {
+      const codec = SettingsCodec();
+      final settings = codec.decode({'schemaVersion': 1, 'mode': 'assist'});
+      for (final op in AutonomyOperation.values) {
+        if (op.isSecurityFloor || op.isHardApproval) continue;
+        final result =
+            engine.evaluate(op, settings, isExplicitlyStartedRun: true);
+        expect(result, isA<RequiresApproval>(),
+            reason: '${op.name} must require approval without stored policy');
+      }
+    });
+
+    test('explicit requireApproval policy overrides permission grant', () {
+      const settings = AutonomySettings(
+        mode: AutonomyMode.assist,
+        editableOperations: {
+          AutonomyOperation.taskExecution,
+          AutonomyOperation.codeModification,
+        },
+        operationPolicies: {
+          AutonomyOperation.taskExecution: ApprovalPolicy.requireApproval,
+          AutonomyOperation.codeModification: ApprovalPolicy.notRequired,
+        },
+      );
+      final gated = engine.evaluate(
+        AutonomyOperation.taskExecution,
+        settings,
+        isExplicitlyStartedRun: true,
+      );
+      expect(gated, isA<RequiresApproval>());
+      final allowed = engine.evaluate(
+        AutonomyOperation.codeModification,
+        settings,
+        isExplicitlyStartedRun: true,
+      );
+      expect(allowed, isA<Allowed>());
+    });
+
+    test('ungranted op with requireApproval policy requests approval', () {
+      const settings = AutonomySettings(
+        mode: AutonomyMode.assist,
+        editableOperations: {AutonomyOperation.taskExecution},
+        operationPolicies: {
+          AutonomyOperation.taskPlanning: ApprovalPolicy.requireApproval,
+        },
+      );
+      final result = engine.evaluate(
+        AutonomyOperation.taskPlanning,
+        settings,
+        isExplicitlyStartedRun: true,
+      );
+      expect(result, isA<RequiresApproval>());
+      expect((result as RequiresApproval).request.operation,
+          AutonomyOperation.taskPlanning);
+    });
+
+    test('manual mode with empty permissions still fails closed', () {
+      const settings = AutonomySettings(
+        mode: AutonomyMode.manual,
+        editableOperations: {},
+        operationPolicies: {},
+      );
+      final result = engine.evaluate(
+        AutonomyOperation.taskExecution,
+        settings,
+        isExplicitlyStartedRun: true,
+      );
+      expect(result, isA<RequiresApproval>());
+    });
+  });
+
   group('AuthorizationResult subclasses', () {
     test('Allowed contains operation', () {
       const allowed = Allowed(AutonomyOperation.taskExecution);

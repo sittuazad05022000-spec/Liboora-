@@ -37,18 +37,19 @@ class ApprovalEngine {
       );
     }
 
-    if (!settings.editableOperations.contains(operation)) {
-      final policy = settings.operationPolicies[operation];
-      if (policy == ApprovalPolicy.requireApproval) {
-        return RequiresApproval(
-          operation,
-          ApprovalRequest(
-            operation: operation,
-            reason: 'Operation requires approval.',
-            requestedAt: DateTime.now(),
-          ),
-        );
-      }
+    final granted = settings.editableOperations.contains(operation);
+    final policy = settings.operationPolicies[operation];
+    if (policy == ApprovalPolicy.requireApproval || !granted) {
+      return RequiresApproval(
+        operation,
+        ApprovalRequest(
+          operation: operation,
+          reason: granted
+              ? 'Operation policy requires approval.'
+              : 'Operation is not granted in the current mode.',
+          requestedAt: DateTime.now(),
+        ),
+      );
     }
 
     return Allowed(operation);

@@ -10,6 +10,8 @@ class AutonomyStore {
   final AuditLog _auditLog;
   final List<String> _runRecords = [];
   final _queue = <Future<void> Function()>[];
+  Future<void>? _draining;
+  AutonomySettings? _settings;
   var _isInitialized = false;
 
   AutonomyStore({
@@ -24,9 +26,17 @@ class AutonomyStore {
   List<String> get runRecords => List.unmodifiable(_runRecords);
   bool get isInitialized => _isInitialized;
 
+  AutonomySettings get settings {
+    final current = _settings;
+    if (!_isInitialized || current == null) {
+      throw StateError('AutonomyStore is not initialized');
+    }
+    return current;
+  }
+
   Future<void> initialize() async {
     await _persistence.initialize();
-    await _loadSettings();
+    _settings = await _loadSettings();
     _isInitialized = true;
   }
 
@@ -50,7 +60,7 @@ class AutonomyStore {
     }
   }
 
-  Future<void> saveSettings(AutonomySettings settings) async {
+  Future<void> saveSettings(AutonomySettings settings) {
     return _appendQueue(() async {
       try {
         final jsonString = _codec.encodeToJsonString(settings);
@@ -61,6 +71,11 @@ class AutonomyStore {
         rethrow;
       }
     });
+  }
+
+  Future<void> updateSettings(AutonomySettings settings) async {
+    await saveSettings(settings);
+    _settings = settings;
   }
 
   Future<void> _appendQueue(Future<void> Function() action) {
@@ -74,22 +89,20 @@ class AutonomyStore {
       }
     });
     if (_queue.length == 1) {
-      _drainQueue();
+      _draining = _drainQueue();
     }
     return completer.future;
   }
 
-  void _drainQueue() {
-    () async {
-      while (_queue.isNotEmpty) {
-        final action = _queue.removeAt(0);
-        try {
-          await action();
-        } catch (e) {
-          // Error already reported via completer; continue to avoid poisoning queue
-        }
+  Future<void> _drainQueue() async {
+    while (_queue.isNotEmpty) {
+      final action = _queue.removeAt(0);
+      try {
+        await action();
+      } catch (e) {
+        // Error already reported via completer; continue to avoid poisoning queue
       }
-    };
+    }
   }
 
   void appendRunRecord(String record) {
@@ -234,6 +247,7 @@ class AutonomyStore {
   }
 
   Future<void> close() async {
+    await _draining;
     await _persistence.close();
     _isInitialized = false;
   }

@@ -7,6 +7,8 @@ export 'src/models/mode_templates.dart';
 export 'src/models/settings_codec.dart';
 export 'src/engine/security_floors.dart';
 export 'src/engine/approval_engine.dart';
+export 'src/engine/budget_tracker.dart';
+export 'src/engine/run_controller.dart';
 export 'src/persistence/persistence.dart';
 export 'src/persistence/in_memory_persistence.dart';
 export 'src/persistence/shared_preferences_persistence.dart';

@@ -10,6 +10,7 @@
 library;
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:autonomy/autonomy.dart' as autonomy;
 import 'package:liboora_contracts/liboora_contracts.dart';
 
 import '../domain/library/attendance/attendance.dart';
@@ -71,6 +72,7 @@ final class AppContainer {
     required this.fileAccess,
     required this.sync,
     required this.audit,
+    required this.autonomyStore,
     required this.analytics,
     required this.policies,
     required this.branches,
@@ -147,6 +149,15 @@ final class AppContainer {
 
   final OfflineSyncEngine sync;
   final AuditTrail audit;
+
+  /// The Autonomy Control Plane pilot store (Task D10 pilot, decision D1–D8a).
+  ///
+  /// The composition root owns every `new` of an adapter: the store is
+  /// assembled here, wired to the shared [AuditTrail] through the D5 bridge,
+  /// and seeded to `assist` mode on first boot (D8). It is declared here so
+  /// `app` consumes the store through the container and never constructs an
+  /// adapter of its own.
+  final autonomy.AutonomyStore autonomyStore;
 
   /// `IMPL-407` — the nine `MM-CFG-*` configurables, typed.
   ///
@@ -600,6 +611,80 @@ final class AppContainer {
       consumer: 'audit-bc01',
     );
 
+    // ── AUTONOMY CONTROL PLANE PILOT (Task D10, decisions D1–D8a) ────
+    //
+    // The D5 bridge: autonomy audit entries are mirrored into the shared
+    // append-only [AuditTrail], which stays the single governance record.
+    // The autonomy `AuditEntry` carries no BC-10 field, but the mirror still
+    // filters detail through `kForbiddenAuditDetailKeys` — defence in depth,
+    // because X-10 makes a mistake here permanent. Wired HERE for the same
+    // reason as the bus subscriptions above: the composition root is the
+    // sanctioned place to know two modules.
+    //
+    // The sentinel `TenantId('autonomy')` marks the mirror: autonomy is a
+    // device-global control plane, not a tenant-scoped aggregate.
+    final autonomyAuditBridge = autonomy.AuditLog(
+      onEntry: (entry) {
+        final detail = <String, Object?>{};
+        final metadata = entry.metadata;
+        if (metadata != null) {
+          for (final e in metadata.entries) {
+            if (kForbiddenAuditDetailKeys.contains(e.key)) continue;
+            detail[e.key] = e.value;
+          }
+        }
+        if (entry.message.isNotEmpty) {
+          detail['message'] = entry.message;
+        }
+        audit.append(
+          tenantId: const TenantId('autonomy'),
+          actor: 'system',
+          action: 'liboora.autonomy.${entry.type.name}',
+          target: 'autonomy',
+          at: entry.timestamp,
+          detail: detail,
+        );
+      },
+    );
+
+    // D1 — SharedPreferencesPersistence when the boot is durable, mirroring
+    // the container convention above (an ephemeral test gets an in-memory
+    // store and the same behaviour). The adapter choice lives only here.
+    final autonomyPersistence = durable == null
+        ? autonomy.InMemoryPersistence()
+        : autonomy.SharedPreferencesPersistence();
+    final autonomyStore = autonomy.AutonomyStore(
+      persistence: autonomyPersistence,
+      auditLog: autonomyAuditBridge,
+    );
+
+    // A failure to initialize is deliberately **not** fatal, mirroring
+    // [openDurableStore]: losing the pilot is bad; refusing to start the
+    // app over it is worse. The store reports `isInitialized: false` and the
+    // pilot surface says so instead of guessing.
+    try {
+      await autonomyStore.initialize();
+
+      // D8 — seed `assist` mode exactly once, on the first boot. Detected by
+      // value equality against the factory defaults: a persisted store keeps
+      // whatever was saved before. `ModeTemplates.assist` is used verbatim
+      // (D8a) — no custom preset, so `architectureReview` stays
+      // approval-gated (D4) and every non-pilot operation is refused by the
+      // pilot controller (D2), not by weakening the engine.
+      if (autonomyStore.settings == autonomy.AutonomySettings.defaults()) {
+        await autonomyStore.updateSettings(
+          autonomy.ModeTemplates.createSettingsForMode(
+            autonomy.AutonomyMode.assist,
+          ),
+        );
+      }
+    } catch (error) {
+      debugPrint(
+        'Liboora: autonomy pilot unavailable ($error). '
+        'Continuing without it — the account sheet will say so.',
+      );
+    }
+
     // Tenant-partitioned stores. Every one of these refuses to answer
     // without a tenant in scope — cross-tenant leaks fail loud, not silent.
     final policies = PolicyRepository();
@@ -796,6 +881,7 @@ final class AppContainer {
       fileAccess: fileAccess,
       sync: sync,
       audit: audit,
+      autonomyStore: autonomyStore,
       analytics: analytics,
       policies: policies,
       branches: branches,

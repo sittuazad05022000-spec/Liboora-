@@ -201,6 +201,9 @@ class StaffAppShell extends StatelessWidget {
       builder: (_) => AccountSheet(
         session: s,
         showBranchSwitcher: kBranchSwitchingRoles.contains(s.role),
+        // Task D10 pilot (D6): owner-only. The boundary owns the roles, so
+        // the gate lives here as data — the shared sheet stays role-neutral.
+        showAutonomyPilot: s.role == AccessRole.owner,
       ),
     );
   }

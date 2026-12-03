@@ -87,30 +87,51 @@ class AuditLog {
     ));
   }
 
-  void recordOperationApproved(String operation, String details) {
+  void recordOperationApproved(
+    String operation,
+    String details, {
+    Map<String, dynamic>? metadata,
+  }) {
     add(AuditEntry(
       timestamp: DateTime.now(),
       type: AuditEntryType.operationApproved,
       message: 'Operation approved: $operation',
-      metadata: {'details': details},
+      metadata: {
+        'details': details,
+        ...?metadata,
+      },
     ));
   }
 
-  void recordOperationBlocked(String operation, String reason) {
+  void recordOperationBlocked(
+    String operation,
+    String reason, {
+    Map<String, dynamic>? metadata,
+  }) {
     add(AuditEntry(
       timestamp: DateTime.now(),
       type: AuditEntryType.operationBlocked,
       message: 'Operation blocked: $operation',
-      metadata: {'reason': reason},
+      metadata: {
+        'reason': reason,
+        ...?metadata,
+      },
     ));
   }
 
-  void recordApprovalRequested(String operation, String reason) {
+  void recordApprovalRequested(
+    String operation,
+    String reason, {
+    Map<String, dynamic>? metadata,
+  }) {
     add(AuditEntry(
       timestamp: DateTime.now(),
       type: AuditEntryType.approvalRequested,
       message: 'Approval requested: $operation',
-      metadata: {'reason': reason},
+      metadata: {
+        'reason': reason,
+        ...?metadata,
+      },
     ));
   }
 
@@ -123,7 +144,12 @@ class AuditLog {
     ));
   }
 
-  void recordBudgetExceeded(String budgetType, int current, int max) {
+  void recordBudgetExceeded(
+    String budgetType,
+    int current,
+    int max, {
+    Map<String, dynamic>? metadata,
+  }) {
     add(AuditEntry(
       timestamp: DateTime.now(),
       type: AuditEntryType.budgetExceeded,
@@ -131,6 +157,7 @@ class AuditLog {
       metadata: {
         'current': current,
         'max': max,
+        ...?metadata,
       },
     ));
   }

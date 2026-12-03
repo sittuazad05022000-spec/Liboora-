@@ -11,6 +11,7 @@ class AutonomyRunController {
   final AutonomySettings settings;
   final AuditLog? auditLog;
   final void Function(String record)? onRunRecord;
+  final String? runId;
   final ApprovalEngine _engine;
   final DateTime Function() _clock;
   final Set<ApprovalRequest> _issuedRequests = {};
@@ -22,6 +23,7 @@ class AutonomyRunController {
     ApprovalEngine? engine,
     this.auditLog,
     this.onRunRecord,
+    this.runId,
     DateTime Function()? clock,
   })  : _engine = engine ?? const ApprovalEngine(),
         _clock = clock ?? DateTime.now;
@@ -46,7 +48,7 @@ class AutonomyRunController {
       auditLog: auditLog,
       clock: _clock,
     );
-    onRunRecord?.call('run:start');
+    _record('run:start');
   }
 
   void end() {
@@ -56,25 +58,31 @@ class AutonomyRunController {
     _isRunning = false;
     _budget = null;
     _issuedRequests.clear();
-    onRunRecord?.call('run:end');
+    _record('run:end');
   }
 
-  AuthorizationResult authorize(AutonomyOperation operation) {
+  AuthorizationResult authorize(
+    AutonomyOperation operation, {
+    String? correlationId,
+  }) {
     if (!_isRunning) {
       throw StateError('Run not started');
     }
     final tracker = _budget!;
+    final metadata = _traceMetadata(correlationId);
     if (tracker.isTimeExhausted) {
       auditLog?.recordBudgetExceeded(
         'runMinutes',
         tracker.elapsed.inMinutes,
         settings.budget.maxRunMinutes,
+        metadata: metadata,
       );
       auditLog?.recordOperationBlocked(
         operation.name,
         'Run budget exhausted: maxRunMinutes',
+        metadata: metadata,
       );
-      onRunRecord?.call('${operation.name}:blocked');
+      _record('${operation.name}:blocked');
       return Blocked(operation, 'Run budget exhausted: maxRunMinutes');
     }
     final result = _engine.evaluate(
@@ -87,20 +95,21 @@ class AutonomyRunController {
         auditLog?.recordOperationApproved(
           allowed.operation.name,
           'authorized in run',
+          metadata: metadata,
         );
-        onRunRecord?.call('${allowed.operation.name}:allowed');
+        _record('${allowed.operation.name}:allowed');
       case final Blocked blocked:
-        auditLog?.recordOperationBlocked(
-            blocked.operation.name, blocked.reason);
-        onRunRecord?.call('${blocked.operation.name}:blocked');
+        auditLog?.recordOperationBlocked(blocked.operation.name, blocked.reason,
+            metadata: metadata);
+        _record('${blocked.operation.name}:blocked');
       case final RequiresApproval requiresApproval:
         _issuedRequests.add(requiresApproval.request);
         auditLog?.recordApprovalRequested(
           requiresApproval.operation.name,
           requiresApproval.request.reason,
+          metadata: metadata,
         );
-        onRunRecord
-            ?.call('${requiresApproval.operation.name}:approvalRequested');
+        _record('${requiresApproval.operation.name}:approvalRequested');
     }
     return result;
   }
@@ -127,8 +136,9 @@ class AutonomyRunController {
 
   ApprovalResolution resolveApproval(
     ApprovalRequest request,
-    bool approved,
-  ) {
+    bool approved, {
+    String? correlationId,
+  }) {
     if (!_isRunning) {
       throw StateError('Run not started');
     }
@@ -137,19 +147,22 @@ class AutonomyRunController {
         'Approval request was not issued during the current run',
       );
     }
+    final metadata = _traceMetadata(correlationId);
     if (approved) {
       auditLog?.recordOperationApproved(
         request.operation.name,
         'approval granted',
+        metadata: metadata,
       );
-      onRunRecord?.call('${request.operation.name}:approvalGranted');
+      _record('${request.operation.name}:approvalGranted');
       return ApprovalResolution.granted;
     }
     auditLog?.recordOperationBlocked(
       request.operation.name,
       'approval denied',
+      metadata: metadata,
     );
-    onRunRecord?.call('${request.operation.name}:approvalDenied');
+    _record('${request.operation.name}:approvalDenied');
     return ApprovalResolution.denied;
   }
 
@@ -157,5 +170,20 @@ class AutonomyRunController {
     if (!_isRunning) {
       throw StateError('Run not started');
     }
+  }
+
+  Map<String, dynamic>? _traceMetadata(String? correlationId) {
+    if (runId == null && correlationId == null) {
+      return null;
+    }
+    return {
+      if (runId != null) 'runId': runId,
+      if (correlationId != null) 'correlationId': correlationId,
+    };
+  }
+
+  void _record(String record) {
+    final id = runId;
+    onRunRecord?.call(id == null ? record : '$id:$record');
   }
 }

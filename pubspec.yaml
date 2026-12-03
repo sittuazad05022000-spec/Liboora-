@@ -39,6 +39,13 @@ dependencies:
   liboora_contracts:
     path: packages/liboora_contracts
 
+  # ── Autonomy Control Plane pilot (Task D10, decisions D1–D8a) ──
+  # The standalone control-plane package, wired read-only into the account
+  # sheet per the PO-approved pilot. Kept as a path dependency because it is
+  # this repository's own package, not a published artifact.
+  autonomy:
+    path: autonomy
+
   # ── State management ───────────────────────────────────────
   provider: 6.1.5+1
 

@@ -224,3 +224,33 @@ permissions/policies other than constructing a new `AutonomySettings` and callin
 - No settings-change notification stream and no audit persistence (in-memory only).
 - `resolveApproval` does not re-evaluate the engine; the caller must still have
   received `RequiresApproval` for the operation in the same run.
+
+## 9. Additive extension v1.1.0 — trace identifiers (approved, backward-compatible)
+
+Approved as decision D5 of the Phase 9 decision record (`phase9_decision_record.md`).
+This section is **additive only**: every signature in §1–§8 is unchanged for existing
+callers; schema v1 and the seven `AuditEntryType` values are untouched.
+
+### 9.1 `AutonomyRunController`
+
+- New optional constructor parameter `String? runId`. When non-null, every run record
+  emitted through `onRunRecord` is prefixed `'$runId:'` (e.g. `run-42:run:start`).
+  When null, run records are byte-identical to v1.0.0.
+- `authorize` and `resolveApproval` accept an optional named `String? correlationId`.
+  When `runId` and/or `correlationId` are present, audit entries produced by those
+  calls carry a `metadata` map `{runId?, correlationId?}` merged alongside the
+  existing fixed keys (`details`/`reason`/`current`/`max`). When both are absent, no
+  trace keys are added and the metadata shape is byte-identical to v1.0.0.
+
+### 9.2 `AuditLog` record helpers
+
+`recordOperationApproved`, `recordOperationBlocked`, `recordApprovalRequested` and
+`recordBudgetExceeded` accept an optional named `Map<String, dynamic>? metadata`,
+merged after the helper's fixed keys (caller metadata wins on key collision).
+`add`, the entry type set and the JSON shapes in §2 are unchanged.
+
+### 9.3 Non-goals (unchanged)
+
+No audit persistence, no new entry types, no settings API change, no engine-behaviour
+change. Trace identifiers are observability data only and are never used in any
+authorization decision.

@@ -132,7 +132,12 @@ class StudentAppShell extends StatelessWidget {
       // not offered. This is a boundary decision stated here, not a role test
       // hidden inside the shared sheet. Pre-split behaviour was identical:
       // `canSwitchBranch` was false for student and parent.
-      builder: (_) => AccountSheet(session: s, showBranchSwitcher: false),
+      builder: (_) => AccountSheet(
+        session: s,
+        showBranchSwitcher: false,
+        // Task D10 pilot (D6): customer roles see no pilot surface at all.
+        showAutonomyPilot: false,
+      ),
     );
   }
 }

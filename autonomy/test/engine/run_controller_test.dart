@@ -338,4 +338,120 @@ void main() {
       await store.close();
     });
   });
+
+  group('AutonomyRunController trace extension', () {
+    test('runId prefixes run records when provided', () {
+      final records = <String>[];
+      final controller = AutonomyRunController(
+        settings: AutonomySettings.defaults(),
+        runId: 'run-42',
+        onRunRecord: records.add,
+      );
+      controller.start();
+      controller.end();
+      expect(records, ['run-42:run:start', 'run-42:run:end']);
+    });
+
+    test('runId null keeps legacy unprefixed records', () {
+      final records = <String>[];
+      final controller = AutonomyRunController(
+        settings: AutonomySettings.defaults(),
+        onRunRecord: records.add,
+      );
+      controller.start();
+      controller.end();
+      expect(records, ['run:start', 'run:end']);
+    });
+
+    test('audit entries carry runId and correlationId metadata', () {
+      final auditLog = AuditLog();
+      final controller = AutonomyRunController(
+        settings: ModeTemplates.createSettingsForMode(AutonomyMode.assist),
+        auditLog: auditLog,
+        runId: 'run-42',
+      );
+      controller.start();
+      controller.authorize(
+        AutonomyOperation.taskExecution,
+        correlationId: 'corr-7',
+      );
+      final approved = auditLog.entries
+          .where((e) => e.type == AuditEntryType.operationApproved)
+          .single;
+      expect(approved.metadata?['runId'], 'run-42');
+      expect(approved.metadata?['correlationId'], 'corr-7');
+    });
+
+    test('audit entries omit metadata keys when unset', () {
+      final auditLog = AuditLog();
+      final controller = AutonomyRunController(
+        settings: ModeTemplates.createSettingsForMode(AutonomyMode.assist),
+        auditLog: auditLog,
+      );
+      controller.start();
+      controller.authorize(AutonomyOperation.taskExecution);
+      final approved = auditLog.entries
+          .where((e) => e.type == AuditEntryType.operationApproved)
+          .single;
+      expect(approved.metadata?.containsKey('runId'), false);
+      expect(approved.metadata?.containsKey('correlationId'), false);
+      expect(approved.metadata?['details'], 'authorized in run');
+    });
+
+    test('approval resolution carries trace metadata', () {
+      final auditLog = AuditLog();
+      final controller = AutonomyRunController(
+        settings: ModeTemplates.createSettingsForMode(AutonomyMode.assist),
+        auditLog: auditLog,
+        runId: 'run-42',
+      );
+      controller.start();
+      final result =
+          controller.authorize(AutonomyOperation.gitCommit) as RequiresApproval;
+      final requested = auditLog.entries
+          .where((e) => e.type == AuditEntryType.approvalRequested)
+          .single;
+      expect(requested.metadata?['runId'], 'run-42');
+      controller.resolveApproval(result.request, true, correlationId: 'corr-9');
+      final granted = auditLog.entries
+          .where((e) => e.type == AuditEntryType.operationApproved)
+          .single;
+      expect(granted.metadata?['runId'], 'run-42');
+      expect(granted.metadata?['correlationId'], 'corr-9');
+    });
+
+    test('budget exhaustion entries carry trace metadata', () {
+      final auditLog = AuditLog();
+      final controller = AutonomyRunController(
+        settings: const AutonomySettings(
+          mode: AutonomyMode.assist,
+          editableOperations: {AutonomyOperation.taskPlanning},
+          operationPolicies: {
+            AutonomyOperation.taskPlanning: ApprovalPolicy.notRequired,
+          },
+          budget: AutonomyBudget(
+            maxTasksPerRun: 10,
+            maxStepsPerTask: 12,
+            maxFixAttempts: 2,
+            maxRunMinutes: 0,
+          ),
+        ),
+        auditLog: auditLog,
+        runId: 'run-42',
+      );
+      controller.start();
+      expect(
+        controller.authorize(AutonomyOperation.taskPlanning),
+        isA<Blocked>(),
+      );
+      final blocked = auditLog.entries
+          .where((e) => e.type == AuditEntryType.operationBlocked)
+          .single;
+      expect(blocked.metadata?['runId'], 'run-42');
+      final exceeded = auditLog.entries
+          .where((e) => e.type == AuditEntryType.budgetExceeded)
+          .single;
+      expect(exceeded.metadata?['runId'], 'run-42');
+    });
+  });
 }

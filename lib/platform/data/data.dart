@@ -118,10 +118,12 @@ final class TenantPartitionedStore<T> {
     String? namespace,
     StoreEncode<T>? encode,
     StoreDecode<T>? decode,
+    TenantWriteGuard? writeGuard,
   }) : _durable = durable,
        _namespace = namespace,
        _encode = encode,
-       _decode = decode {
+       _decode = decode,
+       _writeGuard = writeGuard {
     // A half-configured store would silently drop writes, which is worse than
     // not persisting at all because it looks durable. Fail at construction.
     final configured = [
@@ -146,6 +148,11 @@ final class TenantPartitionedStore<T> {
   final StoreEncode<T>? _encode;
   final StoreDecode<T>? _decode;
 
+  /// Optional suspension guard consulted before every mutation. Absent in
+  /// tests and in any container that does not track a tenant registry —
+  /// absence means "no suspension authority wired", never "suspension off".
+  final TenantWriteGuard? _writeGuard;
+
   /// True when this store writes through to durable storage.
   bool get isDurable => _durable != null;
 
@@ -169,6 +176,11 @@ final class TenantPartitionedStore<T> {
   T? get(String id) => _partition[id];
 
   void put(String id, T value) {
+    // TEN-BR-001 — a suspended tenant's data is frozen. Consulted before the
+    // mutation, so a refused write changes nothing, on disk or in memory.
+    // Reading `tenantId` here also keeps the no-tenant failure mode exactly
+    // as it was (TenantContextMissing) when a guard is wired.
+    _writeGuard?.call(_tenantContext.tenantId);
     _partition[id] = value;
     final durable = _durable;
     final encode = _encode;
@@ -178,6 +190,7 @@ final class TenantPartitionedStore<T> {
   }
 
   void remove(String id) {
+    _writeGuard?.call(_tenantContext.tenantId);
     _partition.remove(id);
     final durable = _durable;
     if (durable != null) durable.delete(_namespace!, _durableKey(id));
@@ -250,3 +263,14 @@ final class TenantPartitionedStore<T> {
 /// live in `bootstrap/` because naming a domain type here would breach law L4.
 typedef StoreEncode<T> = String Function(T value);
 typedef StoreDecode<T> = T Function(String raw);
+
+/// Consulted before every [TenantPartitionedStore] mutation.
+///
+/// **Deliberately a function type, not an interface**, for the same reason
+/// [StoreEncode] and [StoreDecode] are: the composition root registers one
+/// guard for every store, and an interface would create a port with one
+/// adapter — orphan-port ambiguity for nothing. Throwing refuses the write;
+/// returning allows it. An unknown tenant is allowed: TEN-BR-001 governs
+/// suspended tenants only, and a container that tracks no registry passes
+/// nothing here.
+typedef TenantWriteGuard = void Function(TenantId tenantId);

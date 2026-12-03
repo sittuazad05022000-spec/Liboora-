@@ -37,6 +37,8 @@ import '../domain/library/attendance/domain/attendance_day.dart';
 import '../domain/library/enrollment/domain/student_record.dart';
 import '../domain/library/fee/domain/fee_ledger.dart';
 import '../domain/library/membership/domain/membership.dart';
+import '../domain/library/policy/domain/branch_display.dart';
+import '../domain/library/policy/domain/branch_policy.dart';
 import '../domain/library/seating/domain/seat_allocation.dart';
 import '../domain/person/person.dart';
 
@@ -580,8 +582,57 @@ SeatAllocation decodeSeatAllocation(String raw) {
 }
 
 // ───────────────────────────────────────────────────────────────────
-// 6 — FeeLedger (BC-05 Fee & Collection)
+// 7 — BranchPolicy (BC-06 Library Policy)
 // ───────────────────────────────────────────────────────────────────
+
+String encodeBranchPolicy(BranchPolicy p) => jsonEncode({
+  'branchId': p.branchId.value,
+  'workingHours': {
+    'opensAt': p.workingHours.opensAt,
+    'closesAt': p.workingHours.closesAt,
+  },
+  'effectiveFrom': _date(p.effectiveFrom),
+  'holidays': [...p.holidays],
+  'graceMinutes': p.graceMinutes,
+  'maxSeatTransfersPerDay': p.maxSeatTransfersPerDay,
+  'seatReleaseGraceHours': p.seatReleaseGraceHours,
+});
+
+BranchPolicy decodeBranchPolicy(String raw) {
+  final m = jsonDecode(raw) as Map<String, Object?>;
+  final h = m['workingHours']! as Map<String, Object?>;
+  return BranchPolicy(
+    branchId: BranchId(m['branchId']! as String),
+    workingHours: WorkingHours(
+      opensAt: h['opensAt']! as int,
+      closesAt: h['closesAt']! as int,
+    ),
+    effectiveFrom: _readDate(m['effectiveFrom']),
+    holidays: {...(m['holidays']! as List<Object?>).cast<String>()},
+    graceMinutes: m['graceMinutes']! as int,
+    maxSeatTransfersPerDay: m['maxSeatTransfersPerDay']! as int,
+    seatReleaseGraceHours: m['seatReleaseGraceHours']! as int,
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────
+// 8 — BranchDisplay (BC-06 Library Policy)
+// ───────────────────────────────────────────────────────────────────
+
+String encodeBranchDisplay(BranchDisplay b) => jsonEncode({
+  'id': b.id.value,
+  'name': b.name,
+  'address': b.address,
+});
+
+BranchDisplay decodeBranchDisplay(String raw) {
+  final m = jsonDecode(raw) as Map<String, Object?>;
+  return BranchDisplay(
+    id: BranchId(m['id']! as String),
+    name: m['name']! as String,
+    address: m['address']! as String,
+  );
+}
 
 String encodeFeeLedger(FeeLedger l) => jsonEncode({
   'studentRecordId': l.studentRecordId.value,

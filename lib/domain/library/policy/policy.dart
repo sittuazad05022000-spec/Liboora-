@@ -7,6 +7,8 @@ export 'domain/branch_policy.dart';
 export 'domain/branch_display.dart';
 
 import 'package:liboora_contracts/liboora_contracts.dart';
+
+import '../../../platform/data/data.dart';
 import 'domain/branch_display.dart';
 import 'domain/branch_policy.dart';
 
@@ -41,14 +43,23 @@ abstract interface class BranchReader {
   List<BranchDisplay> allDisplays();
 }
 
+/// The BC-06 rule store.
+///
+/// Built on a [TenantPartitionedStore] like every other repository, for the
+/// reason the cross-tenant leak suite exists: branch ids are only unique
+/// *within* a tenant, so a map keyed by [BranchId] alone would let tenant A
+/// read tenant B's policy (and branch switcher) whenever the two tenants used
+/// the same branch id value. Partitioning makes that leak structurally
+/// impossible, exactly as it already is for the six persisted aggregates.
 final class PolicyRepository implements PolicyReader {
-  final Map<String, BranchPolicy> _byBranch = {};
+  PolicyRepository(this._store);
+  final TenantPartitionedStore<BranchPolicy> _store;
 
-  void save(BranchPolicy p) => _byBranch[p.branchId.value] = p;
+  void save(BranchPolicy p) => _store.put(p.branchId.value, p);
 
   @override
   BranchPolicy forBranch(BranchId id) {
-    final p = _byBranch[id.value];
+    final p = _store.get(id.value);
     if (p == null) {
       throw DomainError(
         DomainErrorCode.notFound,
@@ -67,14 +78,19 @@ final class PolicyRepository implements PolicyReader {
 /// asymmetry is the same one [PolicyRepository] uses and is why branch
 /// *lifecycle* stays outside this slice: enforcing `LIB-9.1`'s one-branch
 /// rule would require a rule this record deliberately does not carry.
+///
+/// Tenant-partitioned for the same reason [PolicyRepository] is: `allDisplays`
+/// feeds the branch switcher, and a switcher that listed another library's
+/// branches would be a cross-tenant read of commercial data.
 final class BranchDisplayRepository implements BranchReader {
-  final Map<String, BranchDisplay> _byBranch = {};
+  BranchDisplayRepository(this._store);
+  final TenantPartitionedStore<BranchDisplay> _store;
 
-  void save(BranchDisplay b) => _byBranch[b.id.value] = b;
+  void save(BranchDisplay b) => _store.put(b.id.value, b);
 
   @override
   BranchDisplay displayFor(BranchId id) {
-    final b = _byBranch[id.value];
+    final b = _store.get(id.value);
     if (b == null) {
       throw DomainError(
         DomainErrorCode.notFound,
@@ -86,7 +102,7 @@ final class BranchDisplayRepository implements BranchReader {
 
   @override
   List<BranchDisplay> allDisplays() {
-    final all = _byBranch.values.toList();
+    final all = _store.all().toList();
     all.sort((a, b) => a.name.compareTo(b.name));
     return all;
   }

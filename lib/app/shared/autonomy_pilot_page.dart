@@ -44,6 +44,11 @@ class _AutonomyPilotPageState extends State<AutonomyPilotPage> {
 
   @override
   void dispose() {
+    // `try/finally end()` per integration_design.md §9: a run abandoned by
+    // navigating away is still closed and traced, never left dangling.
+    if (_controller.isRunning) {
+      _controller.endRun();
+    }
     _controller.dispose();
     super.dispose();
   }
@@ -56,6 +61,8 @@ class _AutonomyPilotPageState extends State<AutonomyPilotPage> {
           final approved = await showAutonomyApprovalDialog(
             context,
             requiresApproval.request,
+            runId: _controller.runId,
+            budget: _controller.settings.budget,
           );
           if (approved != null) {
             _controller.resolvePendingApproval(approved);
@@ -102,7 +109,7 @@ class _AutonomyPilotPageState extends State<AutonomyPilotPage> {
               ),
             );
           }
-          final settings = store.settings;
+          final settings = _controller.settings;
           final budget = settings.budget;
           return ListView(
             padding: const EdgeInsets.all(LiblSpace.lg),
@@ -166,7 +173,7 @@ class _AutonomyPilotPageState extends State<AutonomyPilotPage> {
                     children: [
                       Text(
                         _controller.isRunning
-                            ? 'Run active — ${_controller.run?.runId ?? ''}'
+                            ? 'Run active — ${_controller.runId ?? ''}'
                             : 'No run active',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
@@ -227,7 +234,7 @@ class _AutonomyPilotPageState extends State<AutonomyPilotPage> {
                         ),
                       ),
                       const SizedBox(height: LiblSpace.sm),
-                      if (store.runRecords.isEmpty)
+                      if (_controller.runRecords.isEmpty)
                         const Text(
                           'Nothing recorded yet.',
                           style: TextStyle(
@@ -236,7 +243,8 @@ class _AutonomyPilotPageState extends State<AutonomyPilotPage> {
                           ),
                         )
                       else
-                        for (final record in store.runRecords.reversed.take(10))
+                        for (final record
+                            in _controller.runRecords.reversed.take(10))
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Text(

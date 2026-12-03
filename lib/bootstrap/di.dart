@@ -683,6 +683,11 @@ final class AppContainer {
         'Liboora: autonomy pilot unavailable ($error). '
         'Continuing without it — the account sheet will say so.',
       );
+      telemetry.log(
+        LogLevel.warn,
+        'autonomy-pilot-unavailable',
+        fields: {'error': error.toString()},
+      );
     }
 
     // Tenant-partitioned stores. Every one of these refuses to answer

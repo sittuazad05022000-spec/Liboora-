@@ -225,11 +225,12 @@ permissions/policies other than constructing a new `AutonomySettings` and callin
 - `resolveApproval` does not re-evaluate the engine; the caller must still have
   received `RequiresApproval` for the operation in the same run.
 
-## 9. Additive extension v1.1.0 — trace identifiers (approved, backward-compatible)
+## 9. Post-v1.0.0 additive extension — trace identifiers (approved, backward-compatible)
 
 Approved as decision D5 of the Phase 9 decision record (`phase9_decision_record.md`).
-This section is **additive only**: every signature in §1–§8 is unchanged for existing
-callers; schema v1 and the seven `AuditEntryType` values are untouched.
+This section documents an approved **additive** change made AFTER the v1.0.0 freeze;
+the frozen sections §1–§8 remain unchanged and authoritative for existing callers.
+Schema v1 and the seven `AuditEntryType` values are untouched.
 
 ### 9.1 `AutonomyRunController`
 

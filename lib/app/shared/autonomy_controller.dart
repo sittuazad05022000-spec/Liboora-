@@ -6,6 +6,12 @@
 /// underlying engine would allow it under `ModeTemplates.assist` (D8a) — that
 /// composition is deliberate: the engine keeps its frozen contract untouched,
 /// and the pilot narrows what the app actually surfaces.
+///
+/// The surface below is exactly the one `integration_design.md` §9 approved:
+/// `settings`, `isRunning`, `runId`, `pendingApproval`, `runRecords` plus the
+/// four lifecycle verbs. The raw engine, run controller and store are
+/// deliberately NOT exposed — no app code can reach `authorize` without
+/// passing the D2 gate in [request].
 library;
 
 import 'package:flutter/foundation.dart';
@@ -28,13 +34,12 @@ final class AutonomyPilotController extends ChangeNotifier {
   final String Function()? _newRunId;
   autonomy.AutonomyRunController? _run;
   autonomy.ApprovalRequest? _pendingApproval;
-  String? _lastMessage;
 
-  autonomy.AutonomyStore get store => _store;
-  autonomy.AutonomyRunController? get run => _run;
+  autonomy.AutonomySettings get settings => _store.settings;
+  List<String> get runRecords => _store.runRecords;
   autonomy.ApprovalRequest? get pendingApproval => _pendingApproval;
   bool get isRunning => _run?.isRunning ?? false;
-  String? get lastMessage => _lastMessage;
+  String? get runId => _run?.runId;
 
   void startRun() {
     if (_run?.isRunning ?? false) {
@@ -48,7 +53,6 @@ final class AutonomyPilotController extends ChangeNotifier {
     );
     run.start();
     _run = run;
-    _lastMessage = null;
     notifyListeners();
   }
 

@@ -98,7 +98,11 @@ final class _World {
       TenantPartitionedStore<MembershipPlan>(ctx),
     );
     events = EventBus(ConsoleTelemetry(ctx));
-    audit = AuditTrail(_SeqIds('au$tenant'));
+    audit = AuditTrail(
+      idGen: _SeqIds('au$tenant'),
+      clock: clock,
+      tenantContext: ctx,
+    );
     // The composition root's wiring, reproduced: audit subscribes on the
     // bus, so the domain never holds a reference to call.
     events.subscribe(
@@ -546,7 +550,11 @@ void main() {
       // A scheduled job carries no ambient actor.
       final jobCtx = _JobCtx(w.ctx.tenantId, w.ctx.branchId);
       final jobEvents = EventBus(ConsoleTelemetry(jobCtx));
-      final jobAudit = AuditTrail(_SeqIds('job'));
+      final jobAudit = AuditTrail(
+        idGen: _SeqIds('job'),
+        clock: FixedClock(_nowUtc),
+        tenantContext: jobCtx,
+      );
       jobEvents.subscribe(
         'membership.*',
         jobAudit.recordDomainFact,
@@ -635,10 +643,15 @@ void main() {
         isEmpty,
         reason: 'MM-NFR-002: every write is filtered by the ambient tenant',
       );
+      // D-016-01 repair — AUD-AC-007: a cross-tenant read is an ERROR, not
+      // an empty result. The old code returned an empty list here; the
+      // repaired trail refuses the read outright (AUD-FR-014, AUD-XC-003).
       expect(
-        a.audit.forTenant(b.ctx.tenantId),
-        isEmpty,
-        reason: 'and a cross-tenant read of the trail returns nothing',
+        () => a.audit.forTenant(b.ctx.tenantId),
+        throwsA(isA<DomainError>()),
+        reason:
+            'a cross-tenant audit query is an error, never an empty '
+            'result (AUD-AC-007)',
       );
     });
 

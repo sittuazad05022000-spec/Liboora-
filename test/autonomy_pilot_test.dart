@@ -110,8 +110,11 @@ void main() {
       controller.request(autonomy.AutonomyOperation.taskPlanning);
       controller.endRun();
 
+      // The mirror lives in the control-plane partition (sentinel
+      // `autonomy` pseudo-tenant); tenant reads never show it and this read
+      // never spans a tenant (AUD-FR-016 discipline).
       final mirrored = c.audit
-          .recent(50)
+          .controlPlaneEntries()
           .where((e) => e.action.startsWith('liboora.autonomy.'))
           .toList();
       expect(mirrored, isNotEmpty);
@@ -181,13 +184,11 @@ void main() {
         reason: 'A denial must never produce an approvalGranted audit entry',
       );
 
-      final mirroredGranted = container.audit
-          .recent(100)
-          .where(
-            (e) =>
-                e.action == 'liboora.autonomy.operationApproved' &&
-                e.detail['details'] == 'approval granted',
-          );
+      final mirroredGranted = container.audit.controlPlaneEntries().where(
+        (e) =>
+            e.action == 'liboora.autonomy.operationApproved' &&
+            e.detail['details'] == 'approval granted',
+      );
       expect(
         mirroredGranted,
         isEmpty,

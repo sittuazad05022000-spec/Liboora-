@@ -416,7 +416,7 @@ final class CreateMembership {
   });
 
   final MembershipRepository repo;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -661,7 +661,7 @@ final class RenewMembership {
   final TenantBusinessCalendar calendar;
 
   final MembershipIdempotencyStore idempotency;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -929,7 +929,7 @@ final class ActivateMembership {
   final MembershipRepository repo;
   final TenantBusinessCalendar calendar;
   final MembershipIdempotencyStore idempotency;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -1023,7 +1023,7 @@ final class VoidMembership {
 
   final MembershipRepository repo;
   final MembershipIdempotencyStore idempotency;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -1093,7 +1093,7 @@ final class ExpireDueMemberships {
   final MembershipRepository repo;
   final TenantBusinessCalendar calendar;
   final MembershipConfig config;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -1255,7 +1255,7 @@ final class UpgradeMembership {
   final EnrollmentStatusReader enrollment;
   final TenantBusinessCalendar calendar;
   final MembershipIdempotencyStore idempotency;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;

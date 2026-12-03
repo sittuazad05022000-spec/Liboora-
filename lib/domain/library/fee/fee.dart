@@ -8,9 +8,7 @@ export 'package:liboora_contracts/liboora_contracts.dart' show PaymentMode;
 
 import 'package:liboora_contracts/liboora_contracts.dart';
 
-import '../../../platform/audit/audit.dart';
 import '../../../platform/data/data.dart';
-import '../../../platform/event/event.dart';
 import '../../../platform/identity/identity.dart';
 import '../../../platform/services/services.dart';
 import 'domain/fee_ledger.dart';
@@ -70,7 +68,7 @@ final class RaiseFeeDue {
   });
 
   final FeeLedgerRepository repo;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -143,8 +141,8 @@ final class CollectFee {
 
   final FeeLedgerRepository repo;
   final IdempotencyService idempotency;
-  final AuditTrail audit;
-  final EventBus events;
+  final AuditSink audit;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -189,12 +187,12 @@ final class CollectFee {
       actor: tenant.actorId ?? 'system',
       action: 'fee.collect',
       target: studentId.value,
-      at: now,
       detail: {
         'receiptNumber': receipt.receiptNumber,
         'amountMinor': amount.minorUnits,
         'mode': mode.name,
       },
+      correlationId: tenant.correlationId,
     );
 
     events.enqueue([

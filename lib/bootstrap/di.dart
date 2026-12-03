@@ -565,7 +565,11 @@ final class AppContainer {
     // TEN-FR-018.
     final FileAccess fileAccess = InProcessFileAccess();
     final sync = OfflineSyncEngine();
-    final audit = AuditTrail(ids);
+    final audit = AuditTrail(
+      idGen: ids,
+      clock: clock,
+      tenantContext: tenantContext,
+    );
     final analytics = AnalyticsProjections(clock)..register(events);
     // IMPL-1410 / ADR-0065 §7.1. Subscribes to safety.EnforcementActionTaken
     // only. Freshness is NOT declared here: until the stream is observed live
@@ -636,12 +640,15 @@ final class AppContainer {
         if (entry.message.isNotEmpty) {
           detail['message'] = entry.message;
         }
+        // AUD-FR-007 — the autonomy entry's own timestamp is retained only as
+        // a distinct, non-authoritative field. The shared trail stamps the
+        // authoritative moment from its own clock in [AuditTrail.append].
+        detail['sourceTimestamp'] = entry.timestamp.toIso8601String();
         audit.append(
           tenantId: const TenantId('autonomy'),
           actor: 'system',
           action: 'liboora.autonomy.${entry.type.name}',
           target: 'autonomy',
-          at: entry.timestamp,
           detail: detail,
         );
       },

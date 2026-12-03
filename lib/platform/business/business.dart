@@ -29,7 +29,23 @@ final class RegisteredTierSource implements TenantTierSource {
   void register(TenantId id, PlanTier tier) => _tiers[id.value] = tier;
 
   @override
-  PlanTier tierOf(TenantId id) => _tiers[id.value] ?? PlanTier.starter;
+  PlanTier tierOf(TenantId id) {
+    final tier = _tiers[id.value];
+    if (tier == null) {
+      // D-014-03 repair — ENT-FR-009 / ENT-BR-007 / MP-GBR-07: an unknown
+      // tenant fails loudly and is assigned no tier, limit or gate state by
+      // default. The old `?? PlanTier.starter` silently answered for tenants
+      // that were never registered.
+      throw DomainError(
+        DomainErrorCode.notFound,
+        'No plan tier is registered for tenant "${id.value}". Entitlement '
+        'cannot answer for an unregistered tenant and fails loudly rather '
+        'than defaulting (ENT-FR-009, ENT-BR-007, MP-GBR-07).',
+        context: {'tenantId': id.value},
+      );
+    }
+    return tier;
+  }
 }
 
 /// Single source of truth for "is tenant T allowed to do X, and how much is
@@ -95,16 +111,20 @@ final class EntitlementService {
     return limit - usageOf(f);
   }
 
-  /// Called BEFORE the aggregate mutates. Throws on breach.
-  void check(Feature f, {int delta = 1}) {
-    final limit = limitFor(f);
+  /// `ENT-FR-013`/`ENT-FR-014` (D-014-02 repair) — the E-17 pre-mutation
+  /// gate: `check(tenantId, feature, delta)` with `tenantId` an **explicit
+  /// argument**, never an ambient context read. Called BEFORE the aggregate
+  /// mutates. Throws on breach.
+  void check(TenantId tenantId, Feature f, {int delta = 1}) {
+    final tier = _tierSource.tierOf(tenantId);
+    final limit = _limits[tier]?[f] ?? -1;
     if (limit < 0) return;
-    if (usageOf(f) + delta > limit) {
+    if ((_usage['${tenantId.value}:${f.name}'] ?? 0) + delta > limit) {
       throw DomainError(
         DomainErrorCode.entitlementExceeded,
-        'Your ${_tier.name} plan allows $limit ${f.name}. '
+        'Your ${tier.name} plan allows $limit ${f.name}. '
         'Upgrade to add more.',
-        context: {'feature': f.name, 'limit': limit, 'tier': _tier.name},
+        context: {'feature': f.name, 'limit': limit, 'tier': tier.name},
       );
     }
   }

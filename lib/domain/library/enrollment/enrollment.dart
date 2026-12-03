@@ -10,7 +10,6 @@ import 'package:liboora_contracts/liboora_contracts.dart';
 
 import '../../../platform/business/business.dart';
 import '../../../platform/data/data.dart';
-import '../../../platform/event/event.dart';
 import '../../../platform/identity/identity.dart';
 import 'domain/student_record.dart';
 
@@ -293,7 +292,7 @@ final class EnrollStudent {
 
   final StudentRepository repo;
   final EntitlementService entitlements;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -330,7 +329,8 @@ final class EnrollStudent {
     pdp.require(actorRole, Permission.enrollStudent);
 
     // Entitlement is checked BEFORE the aggregate mutates (edge E-17).
-    entitlements.check(Feature.students);
+    // ENT-FR-013/014 — the tenant is an explicit argument, never ambient.
+    entitlements.check(tenant.tenantId, Feature.students);
 
     // (2) `E-13` — resolve the identity core for the held PersonId
     // (`SM-3.4` step 2). Fail-closed: without the core, `SM-INV-3` cannot be
@@ -517,7 +517,7 @@ final class RestoreStudent {
   });
 
   final StudentRepository repo;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;

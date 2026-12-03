@@ -36,8 +36,10 @@ final class _Subscription {
 /// back" impossible.
 ///
 /// Implements the R0 [EventStream] port (ADR-0012 wave 1): consumers that
-/// need subscribe-and-replay name the port, not this class.
-final class EventBus implements EventStream {
+/// need subscribe-and-replay name the port, not this class. ADR-0012 wave 2:
+/// producers in the domain name the [EventPublisher] write port for the same
+/// reason — [enqueue] and [drain] are the write side of the same seam.
+final class EventBus implements EventStream, EventPublisher {
   EventBus(this._telemetry);
 
   final Telemetry _telemetry;
@@ -82,6 +84,7 @@ final class EventBus implements EventStream {
   /// site, because this is the one door every event goes through. A rule
   /// applied at the producer can be forgotten by the next producer; a rule
   /// applied at the door cannot.
+  @override
   void enqueue(Iterable<DomainEvent> events) {
     for (final e in events) {
       // MM-BR-015: fail loudly rather than publishing PII and discovering it
@@ -109,6 +112,7 @@ final class EventBus implements EventStream {
   }
 
   /// Publish everything staged. At-least-once delivery.
+  @override
   Future<void> drain() async {
     while (_outbox.isNotEmpty) {
       final event = _outbox.removeAt(0);

@@ -13,6 +13,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liboora/app/shared/session.dart';
 import 'package:liboora/bootstrap/di.dart';
+import 'package:liboora/platform/business/business.dart';
 import 'package:liboora/platform/identity/identity.dart';
 import 'package:liboora_contracts/liboora_contracts.dart';
 
@@ -68,6 +69,9 @@ void main() {
         branch: const BranchId('b_test'),
         actor: 'tester',
       );
+      // ENT-FR-009 / ENT-BR-007 — the tier is registered, never defaulted
+      // (D-014-03 repair).
+      c.entitlements.registerTenant(const TenantId('t_test'), PlanTier.starter);
       session = SessionController(c);
     });
 
@@ -124,6 +128,12 @@ void main() {
           branch: const BranchId('b_test'),
           actor: 'tester',
         );
+        // ENT-FR-009 / ENT-BR-007 — the tier is registered, never defaulted
+        // (D-014-03 repair).
+        enabled.entitlements.registerTenant(
+          const TenantId('t_test'),
+          PlanTier.starter,
+        );
         final on = SessionController(enabled);
 
         final id = await enrollStudent(enabled, 'Dinesh Patel', '9000000004');
@@ -147,6 +157,12 @@ void main() {
           tenant: const TenantId('t_test'),
           branch: const BranchId('b_test'),
           actor: 'tester',
+        );
+        // ENT-FR-009 / ENT-BR-007 — the tier is registered, never defaulted
+        // (D-014-03 repair).
+        enabled.entitlements.registerTenant(
+          const TenantId('t_test'),
+          PlanTier.starter,
         );
         final on = SessionController(enabled);
         await enrollStudent(enabled, 'Eshwar Iyer', '9000000005');

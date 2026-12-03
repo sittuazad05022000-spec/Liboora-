@@ -640,17 +640,25 @@ exceptions:
   # 2026-10-31; the imports no longer exist.
   #
   # ── Wave 2 — append-only interfaces, no read surface ──────────────
+  # PAID 2026-12-03 and removed: domain/library -> platform/audit
+  # (AuditSink declared in liboora_contracts, CollectFee names the port, the
+  # edge no longer exists).
+  #
+  # PARTIALLY PAID 2026-12-03: EventPublisher is declared in liboora_contracts
+  # and every EventBus constructor field in the domain is retyped to it
+  # (14 sites across five files; the domain only ever called enqueue/drain).
+  # The event edge itself CANNOT clear yet: membership.dart still imports
+  # platform/event solely for the MM-BR-035 event register
+  # (MembershipEventType.wireName at three emission sites). Relocating that
+  # register into the domain would contradict the placement decision recorded
+  # in platform/event/event.dart ("Declared in platform/event rather than in
+  # BC-02...") and is an ownership change — it needs its own ADR, per the
+  # ADR-0012 wave-1 precedent for TenantTier. Decision required BEFORE the
+  # expiry below, which fails the build by design.
   - from: domain/library
     to: platform/event
     mode: port
-    reason: "Five use cases take EventBus as a constructor type to enqueue and drain. Fix: declare EventPublisher in liboora_contracts. Not currently declared as a port at all, so this wave adds the declaration as well as the extraction."
-    adr: ADR-0012
-    expires: 2026-12-31
-
-  - from: domain/library
-    to: platform/audit
-    mode: port
-    reason: "CollectFee takes AuditTrail to append one entry. Fix: declare AuditSink in liboora_contracts. Append-only, so the port has no read surface to leak (X-10 keeps audit immutable)."
+    reason: "Residual after the wave-2 fix: membership.dart imports platform/event solely for the MM-BR-035 event register (MembershipEventType.wireName). The EventBus constructor types are gone — domain use cases name EventPublisher from liboora_contracts. Clearing the edge needs an ADR relocating the register (an ownership change, like the wave-1 TenantTier precedent), or the expiry below fails the build."
     adr: ADR-0012
     expires: 2026-12-31
 

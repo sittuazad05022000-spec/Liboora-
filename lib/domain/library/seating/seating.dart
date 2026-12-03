@@ -7,7 +7,6 @@ import 'package:liboora_contracts/liboora_contracts.dart';
 
 import '../../../platform/business/business.dart';
 import '../../../platform/data/data.dart';
-import '../../../platform/event/event.dart';
 import '../../../platform/identity/identity.dart';
 import '../membership/membership.dart';
 import 'domain/seat_allocation.dart';
@@ -105,7 +104,7 @@ final class AssignSeat {
   final SeatLayoutRepository layouts;
   final MembershipValidityReader validity;
   final EntitlementService entitlements;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -227,7 +226,7 @@ final class ReleaseSeat {
 
   final SeatAllocationRepository allocations;
   final EntitlementService entitlements;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;

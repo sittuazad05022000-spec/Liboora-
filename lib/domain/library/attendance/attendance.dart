@@ -6,7 +6,6 @@ export 'domain/attendance_day.dart';
 import 'package:liboora_contracts/liboora_contracts.dart';
 
 import '../../../platform/data/data.dart';
-import '../../../platform/event/event.dart';
 import '../../../platform/identity/identity.dart';
 import '../../../platform/services/services.dart';
 import '../membership/membership.dart';
@@ -74,7 +73,7 @@ final class CheckInStudent {
   final PolicyReader policies;
   final IdempotencyService idempotency;
   final OfflineSyncEngine sync;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;
@@ -165,7 +164,7 @@ final class CheckOutStudent {
   });
 
   final AttendanceRepository repo;
-  final EventBus events;
+  final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
   final TenantContext tenant;

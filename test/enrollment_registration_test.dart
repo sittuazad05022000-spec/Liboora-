@@ -22,6 +22,7 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liboora/bootstrap/di.dart';
 import 'package:liboora/domain/library/enrollment/enrollment.dart';
+import 'package:liboora/platform/business/business.dart';
 import 'package:liboora/platform/identity/identity.dart';
 import 'package:liboora_contracts/liboora_contracts.dart';
 
@@ -32,6 +33,9 @@ void main() {
   Future<AppContainer> world({DateTime? pinnedAt}) async {
     final c = await AppContainer.boot();
     c.enterScope(tenant: tenant, branch: branch, actor: 'owner-1');
+    // ENT-FR-009 / ENT-BR-007 — the tier is registered, never defaulted. A
+    // test tenant registers exactly like production does (D-014-03 repair).
+    c.entitlements.registerTenant(tenant, PlanTier.starter);
     if (pinnedAt != null) c.clock.pin(pinnedAt);
     return c;
   }

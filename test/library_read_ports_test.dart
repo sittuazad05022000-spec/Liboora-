@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liboora/bootstrap/di.dart';
 import 'package:liboora/domain/library/membership/membership.dart';
 import 'package:liboora/domain/library/seating/seating.dart';
+import 'package:liboora/platform/business/business.dart';
 import 'package:liboora/platform/identity/identity.dart';
 import 'package:liboora_contracts/liboora_contracts.dart';
 
@@ -23,6 +24,9 @@ void main() {
       branch: const BranchId('b_test'),
       actor: 'tester',
     );
+    // ENT-FR-009 / ENT-BR-007 — the tier is registered, never defaulted
+    // (D-014-03 repair).
+    c.entitlements.registerTenant(const TenantId('t_test'), PlanTier.starter);
   });
 
   MembershipPlan plan() => MembershipPlan(

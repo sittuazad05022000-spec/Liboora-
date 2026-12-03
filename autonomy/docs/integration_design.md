@@ -1,10 +1,18 @@
-# Liboora ↔ Autonomy Integration Design (Phase 9 — design only, not implemented)
+# Liboora ↔ Autonomy Integration Design (Phase 9 design; implemented as the Phase 10 pilot)
 
 Status: **APPROVED FOR PILOT** — decisions D1–D8 + D8a approved by the Product Owner
-on 2026-12-02; see `docs/phase9_decision_record.md` (approval block). No app code has
-been changed. Autonomy remains a standalone Dart package at `autonomy/` (never moved
-into `lib/`). Implementation (Phase 10) still requires separate explicit
-authorization. Frozen API surface: see `docs/api_contract.md`.
+on 2026-12-02; see `docs/phase9_decision_record.md` (approval block). **As built
+(Phase 10 closure review, 2026-12-03):** the pilot was authorized, implemented,
+audited and remediated (findings F1–F10); all quality gates are green — package
+171/171, app 973/973, `dart analyze` clean both, boundary checker PASS. Autonomy
+remains a standalone Dart package at `autonomy/` (never moved into `lib/`). Frozen
+API surface: see `docs/api_contract.md`. §9 below is the approved design record:
+as-built filenames differ (`lib/app/shared/autonomy_pilot_page.dart` for the
+proposed `autonomy_settings_page.dart`; controller/page/dialog split per the
+closure report) and §11 items 5/6 carry as-built status notes at the end of §11.
+One open governance item remains: the **D2/D8a composition interpretation is
+PENDING PO APPROVAL** — see §10 and the Phase 10 closure record of the decision
+record. No decision was changed by Phase 10.
 
 ---
 
@@ -280,6 +288,28 @@ consequences, and the approval block is `docs/phase9_decision_record.md`. Summar
 Any change to these decisions (e.g. expanding the operation set, Hive persistence,
 write-approval UX, broader roles) requires a **new** PO decision.
 
+**PENDING PO APPROVAL — D2/D8a composition interpretation (recorded 2026-12-03,
+Phase 10 closure review; neither approved decision is amended).** D2 says all 16
+non-pilot operations "remain RESERVED and fail-closed"; D8a-1 keeps
+`ModeTemplates.assist` exactly as defined, under which the **engine** authorizes 5
+non-pilot operations (`taskExecution`, `codeModification`, `bugFixing`,
+`testExecution`, `documentationUpdates`) as `Allowed` inside a started run. Two
+readings exist:
+- **(i) engine-level fail-closed** — the engine itself must return
+  `RequiresApproval`/`Blocked` for all 16. Unsatisfiable together with D8a-1
+  (template-as-is grants 5 of them) without amending D8a or the frozen engine.
+- **(ii) surface-level fail-closed** — the pilot must refuse to offer or execute
+  them, whatever the engine says.
+
+**Implemented posture: (ii).** `AutonomyPilotController.request` throws
+`StateError` for every operation outside `{taskPlanning, architectureReview}`
+(`lib/app/shared/autonomy_controller.dart`), no app code can construct a run
+elsewhere (source-scan test), the engine contract is untouched (engine-level
+matrix tests in `assist` and `manual`), and the D2-over-D8a composition is locked
+by test. The PO is asked to confirm reading (ii) for the record, or amend a
+decision if reading (i) was intended. See the Phase 10 closure record of
+`docs/phase9_decision_record.md`.
+
 ## 11. Test plan
 
 **Package (exists, green)**: 165 tests across 8 files covering codec
@@ -303,6 +333,20 @@ queue FIFO serialization, use-after-close, quarantine, restart round-trips
    quarantine evidence in the run log surface.
 7. *Boundary safety*: autonomy imports appear only in `di.dart` +
    `lib/app/shared/autonomy_*`; no `package:autonomy/src/` imports (lint/arch test).
+
+**As-built status (Phase 10 closure, 2026-12-03):** items 1–4 and 7 are implemented
+and tested in `test/autonomy_pilot_test.dart` (17 tests). Item 5 is **N/A by
+design**: the read-only pilot has no settings-save call site, so no
+persistence-failure SnackBar path exists; the only write path is boot, which is
+non-fatal and logs telemetry (`autonomy-pilot-unavailable`) with a test proving
+the app stays healthy. Item 6 is **partially covered**: quarantine + defaults are
+proven by package tests, and the corrupted-payload path surfaces as
+`liboora.autonomy.corruptionQuarantine` facts in the mirrored audit trail; the
+"run log surface" wording overreaches the approved §9 page design (mode, budget,
+run log, run start/end), so no quarantine display was built — displaying it in the
+run log would be new scope requiring authorization. Package suite is now **171**
+tests (165 + 6 D5 trace tests); app suite **973** (§9 criterion 5's "165" was the
+accurate Phase 9 figure).
 
 Gate for every change: `dart format --set-exit-if-changed`, `dart analyze`,
 `flutter test` in `autonomy/`; `flutter test` in app root.

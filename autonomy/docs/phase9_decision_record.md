@@ -245,3 +245,43 @@ Notes: approvals apply to the option numbers above. Any amendment that changes t
 frozen contract (`docs/api_contract.md`) also requires a contract-version bump.
 Implementation of any approved combination remains gated behind a separate explicit
 authorization to start Phase 10.
+
+---
+
+## Phase 10 closure record (2026-12-03 — closure review)
+
+Phase 10 was subsequently authorized and implemented as the read-only pilot, then
+independently audited and remediated (findings F1–F10). All quality gates green:
+package 171/171, app 973/973, `dart analyze` clean both, boundary checker PASS.
+Frozen contract §1–§8 verified byte-identical since the pre-Phase-10 baseline
+(only additive §9 trace identifiers were added, per D5). **No decision above
+(D1–D8a) was changed by Phase 10.**
+
+**PENDING PO APPROVAL — D2/D8a composition interpretation.** D2 requires the 16
+non-pilot operations to "remain RESERVED and fail-closed"; D8a-1 keeps
+`ModeTemplates.assist` exactly as defined, under which the **engine** authorizes
+five non-pilot operations (`taskExecution`, `codeModification`, `bugFixing`,
+`testExecution`, `documentationUpdates`) as `Allowed` inside a started run. The
+implemented posture resolves this as **surface-level fail-closed (reading ii)**:
+the pilot controller refuses every operation outside
+`{taskPlanning, architectureReview}` (`StateError`, fail-closed — no run record,
+no grant path), while the engine contract is untouched. This is the only reading
+under which D2 and D8a-1 are both satisfiable without amending either approved
+decision; the composition is locked by test (`test/autonomy_pilot_test.dart`:
+D2-over-D8a, 18-op controller matrix, engine-level assist/manual matrices,
+no-bypass source scan). This entry records the interpretation as **pending
+Product Owner confirmation**; confirming it does not amend D2 or D8a. If reading
+(i) — engine-level fail-closed for all 16 — was intended, D8a-1 cannot stand as
+approved and a new PO decision is required.
+
+Remaining Phase 10 follow-ups (none blocking closure):
+- Design-doc §11 item 5 is **N/A by design**: a read-only pilot has no
+  settings-save call site, so no persistence-failure SnackBar path exists; the
+  only write path is boot, which is non-fatal with telemetry
+  (`autonomy-pilot-unavailable`) and covered by test.
+- Design-doc §11 item 6 is **partially covered**: quarantine + defaults are proven
+  by package tests and surface as `liboora.autonomy.corruptionQuarantine` facts in
+  the mirrored audit trail; no run-log quarantine display was built (new scope —
+  the approved §9 page design lists mode, budget, run log, run start/end only).
+- As-built filename: `lib/app/shared/autonomy_pilot_page.dart` (the §9 design
+  table proposed `autonomy_settings_page.dart`; same approved scope).

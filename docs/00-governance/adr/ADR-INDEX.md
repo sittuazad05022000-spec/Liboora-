@@ -1991,3 +1991,47 @@ header.
 | Number | ⭐ `ADR-0179` is the next unregistered ADR; no number reused, reserved, or renumbered |
 | Citation cost | ⭐⭐ **ZERO** — this end-of-file addendum does not edit past entries or the `Date`/`Count` cells |
 | Status act | ⭐ Registration records the **Accepted** status (the conferral was performed at the ADR header); ⛔ it does **not** re-decide or widen the ADR — ⭐ **Process rule 2: *"Never edit an Accepted ADR's decision text."*** |
+
+---
+
+## ⭐ End-of-file addendum — `ADR-0178` registered **ACCEPTED** (2026-11-21)
+
+⭐ Registered as a **status act**, not a re-decision. `ADR-0178` is now `Accepted` (2026-11-21) as
+the **one-act implementation-authority conferral for `IMPL-220`** (checker implementation of the
+five executable `SID-DET` criteria), recorded verbatim at `ADR-0178` §6 — a **joint conferral from
+the Human Principal** to the **Architecture Owner + BC-10 Domain Owner** offices (two-limb,
+`ADR-0011`/`ADR-0125` precedent; disclosure form per `ADR-0103`/`ADR-0146`; the offices **revert
+automatically** on completion of the authorized act and its verification per `ADR-0033` §7.1).
+⭐ Registered **late and out of numeric order** (after `ADR-0179`'s addendum above) under the
+`ADR-0057` late-registration discipline — an end-of-file addendum with **zero citation cost**; no
+past entry, `Date` or `Count` cell is edited.
+
+The implementation act was **executed and verified** under the conferral: change surface exactly
+`tool/check_module_boundaries.dart` + `test/architecture/boundary_checker_test.dart` (ADR-0178 §2(2));
+`ADR-0178` §5's verification battery **re-executed and green at registration time** — focused
+`boundary_checker_test` **35/35 pass** (positive, negative and missing-authority probes for all five
+criteria); **zero new `sid-int` findings on the real tree** (the `ADR-0014` zero-false-positive
+standard, §5 item 4); full test suite green (app + `autonomy` package); `flutter analyze` clean;
+`git diff --check` clean; working-tree inspection shows the two checker files unmodified since their
+implementation commit, and the **residues visibly preserved** (§5 item 7): `SID-DET-10` unimplemented
+pending A2, A1/A2 uncreated, the `SID-DET-9` string-literal limb unimplemented pending A1, the
+`SID-INT-6` revocation test left as test authority, and the disclosed-limit comments present in the
+checker source (string-literal limb note; port/type limb notes; the "Deliberately NOT implemented
+(ADR-0178 §7): SID-DET-10" marker).
+
+| Field | Value |
+|---|---|
+| **ADR** | [`ADR-0178`](ADR-0178-impl-220-sid-int-checker-implementation-authority.md) |
+| **Status** | ⭐⭐ **Accepted** — 2026-11-21, by **joint conferral from the Human Principal** to the **Architecture Owner + BC-10 Domain Owner**, recorded verbatim at `ADR-0178` §6 (one-act form; ⛔ no ARB quorum / external audit asserted — `ADR-0103`/`ADR-0146` disclosure form; authority **reverted** on completion per `ADR-0033` §7.1) · implementation of exactly five `SID-DET` criteria — `-5`, `-6`, `-8`, `-9` (port/type limb only), `-11` — semantics **cited, not redefined**, from `ADR-0125` §3–§8 |
+| **Subject** | `IMPL-220` — module boundary checker implements the five executable `SID-DET` criteria (change surface: exactly two files; `ADR-0014` zero-false-positive standard; all twelve existing categories, exit-code semantics and waiver mechanics untouched) |
+| **Authority** | ⭐ **Architecture Owner + BC-10 Domain Owner** — joint one-act conferral **recorded verbatim at §6**; strictly limited to the listed criteria and two files; no scope expansion, no protected-document edit, no missing-authority artifact creation, no commit/push without separate authorization |
+| **Downstream** | `BLK-03`'s five-criteria portion recorded as **executed** in `IMPLEMENTATION_BLOCKER_REGISTER.md` by a separate, Unranked edit (ADR-0178 §9) — `BLK-03` **remains OPEN** for `SID-DET-10`/A1/A2 and the labelling act |
+| **Preserved** | ⛔ `SID-DET-10` **not implemented** (A2 missing) · A1/A2 **not created** · `SID-DET-9` string-literal limb **not implemented** (A1 missing) · `SID-INT-6` revocation test remains **test authority** · labelling act (`ADR-0125` §9.3) **not performed** · manifest, `ADR-0125`, PRDs and all `lib/` code byte-unchanged by the implementation act · `domain/library`'s `platform/audit` waiver (`ADR-0012`) untouched · ⛔ **0** new roles, permissions, identifiers or architecture contracts |
+
+### ⛔ Registration hygiene
+
+| Check | Result |
+|---|---|
+| Number | ⭐ `ADR-0178` sits between `ADR-0177` and `ADR-0179`; no number reused, reserved, or renumbered — registration is late (after `ADR-0179`'s addendum), and `ADR-0179`'s registration is untouched |
+| Citation cost | ⭐⭐ **ZERO** — this end-of-file addendum does not edit past entries or the `Date`/`Count` cells |
+| Status act | ⭐ Registration records the **Accepted** status (the conferral was performed at §6); ⛔ it does **not** re-decide or widen the ADR — ⭐ **Process rule 2: *"Never edit an Accepted ADR's decision text."*** ⛔ `ADR-0178`'s §1–§5 decision text is byte-preserved by this act |

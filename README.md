@@ -53,7 +53,7 @@ attend rather than being re-registered at each.
 | **Student Identity** | Architecture migrated into code (`ADR-0011`); identity is mandatory and platform-owned |
 | **Library Management** | Specified, largely **not implemented** |
 | **Persistence** | In-memory. A real schema migration is still owed |
-| **Boundary gate** | **Exits 1 by design** — see [Testing](#testing-commands) |
+| **Boundary gate** | ✅ **Exits 0** — 0 blocking; 21 findings remain as dated `ADR-0012` debt across 9 edges |
 
 Authoritative status lives in
 [`docs/40-implementation/IMPLEMENTATION_STATUS.md`](./docs/40-implementation/IMPLEMENTATION_STATUS.md). Where any
@@ -302,15 +302,16 @@ dart format .                                  # 1
 flutter analyze                                # 2
 dart run tool/check_module_boundaries.dart     # 3 ◄ blocks merge
 flutter test test/architecture/                # 4 ◄ blocks merge
-flutter test                                   # 5 — expect 71 passing
+flutter test                                   # 5 — expect 991 passing
 flutter build web --release                     # 6
 ```
 
-> ### Gate 3 exits 1 on purpose — do not "fix" it
+> ### Gate 3 — the nine demo-surface violations are gone; the debt is not
 >
-> The boundary checker currently reports **9 violations** (`app → domain/library`) and **28 acknowledged debt
-> findings** across 12 edges. The 9 are deliberately **not** waived: they live in demo surfaces that `TASK-D10`
-> deletes, and waiving them would create an exception for code already scheduled for removal.
+> The checker now **exits 0**: the nine `app → domain/library` violations were deleted **with** the demo surfaces
+> (`TASK-D10` D10-1…D10-9 complete) — not waived; the *"app → domain/library is deliberately NOT waived"* test
+> still stands. **21 acknowledged debt findings** remain across 9 edges, each covered by a dated `ADR-0012`
+> exception that fails the build again once it expires.
 >
 > The baseline before enforcement existed was **38 violations in 2 categories**. Your change must **not add
 > findings**. Do not add a manifest exception to make this green — see
@@ -331,14 +332,14 @@ Specified or planned, not yet implemented. Ordering follows
 |---|---|---|
 | **Library Management** | Specified, not implemented | 6 bounded contexts — enrollment, membership, attendance, seating, finance, reception |
 | **SMS / DLT integration** | `IMPL-020`, **P0** | Real OTP delivery. Currently stubbed |
-| **`SID-INT-*` enforcement** | `IMPL-220`, unblocked | Extends the checker to the twelve Student Identity integration rules |
+| **`SID-INT-*` enforcement** | `IMPL-220` — **five of six `SID-DET` criteria enforced** (`ADR-0178`) | Residues: `SID-DET-10` (pending A2), the `SID-DET-9` string-literal limb (pending A1), labelling act — `BLK-03` stays OPEN |
 | **`X-13` tenant-key check** | **Not implemented** | Per `SID-4.56`, recorded as **unmet**. Should precede any persistent datastore |
 | **`X-10` audit-mutation check** | **Not implemented** | Recorded as **unmet** |
 | **Persistent datastore** | Deferred | In-memory today; a real schema migration is owed |
 | **Parent portal** | Specified | Role shell exists |
 | **Reporting & analytics** | Platform exists at rank 7 | Projections only |
 | **Search** | Platform declared at rank 5 | Not built |
-| **Demo-surface removal** | `TASK-D10`, **P0 release blocker** | Also clears the 9 remaining gate-3 findings |
+| **Demo-surface removal** | `TASK-D10`, **P0 release blocker** | ⭐ D10-1…D10-9 **complete** (measured ×0); ⛔ D10-10 (real parent→student link) open behind Google Sign-In (`ADR-0146`) |
 
 ---
 

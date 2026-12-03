@@ -50,12 +50,10 @@ void main() {
     test('check for an unregistered tenant raises; nothing is defaulted', () {
       final s = _service();
       expect(
-        () => s.check(
-          const TenantId('tnt_unknown'),
-          Feature.students,
-        ),
+        () => s.check(const TenantId('tnt_unknown'), Feature.students),
         throwsA(isA<DomainError>()),
-        reason: 'D-014-03 repair: no tier, limit or gate is assigned by '
+        reason:
+            'D-014-03 repair: no tier, limit or gate is assigned by '
             'default (ENT-FR-009, ENT-BR-007, MP-GBR-07)',
       );
     });
@@ -123,7 +121,6 @@ void main() {
   group('E-17 gate semantics', () {
     test('usage recording and remaining track the same key', () {
       final s = _service();
-      final t = const TenantId('tnt_a');
       expect(s.remaining(Feature.students), 300);
       s.recordUsage(Feature.students, 2);
       expect(s.usageOf(Feature.students), 2);
@@ -149,10 +146,7 @@ void main() {
     });
 
     test('registering on a read-only tier source is refused', () {
-      final s = EntitlementService(
-        const _Ctx(),
-        tierSource: _ReadOnlyTiers(),
-      );
+      final s = EntitlementService(const _Ctx(), tierSource: _ReadOnlyTiers());
       expect(
         () => s.registerTenant(const TenantId('tnt_x'), PlanTier.pro),
         throwsA(isA<StateError>()),

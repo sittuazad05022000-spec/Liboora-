@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | **Document** | Architecture Changelog — structural changes to the platform, in order |
-| **Version** | v1.0 |
+| **Version** | v1.1 |
 | **Status** | Active — append an entry for every structural change |
-| **Date** | 2026-08-04 |
+| **Date** | 2026-12-03 |
 | **Scope** | Changes to **structure**: bounded contexts, ownership, ranks, boundaries, enforcement. Not feature work |
 
 ---
@@ -167,10 +167,35 @@ edges, four cycle-breaking patterns, and a three-layer CI enforcement design wit
 
 | Item | Authority | Closes when |
 |---|---|---|
-| 13 port extractions (4 waves) | `ADR-0012` | Waves expire `2026-10-31` → `2027-03-31` |
-| 9 × `app → domain/library` | `TASK-D10` (P0) | Demo surfaces removed |
-| `X-13` tenant-key check | Matrix §10.2 | Not scheduled — **unmet** |
-| `X-10` audit-mutation check | Matrix §10.2 | Not scheduled — **unmet** |
+| 9 remaining `ADR-0012` edges (wave-2 event residual + waves 3–4) | `ADR-0012` | Wave-2 residual expires **2026-12-31** (needs its own ADR — the `MM-BR-035` register relocation); waves 3–4 expire **2027-03-31** |
+| ~~9 × `app → domain/library`~~ | `TASK-D10` (P0) | ✅ **PAID — demo surfaces removed** (D10-1…D10-9 complete, 2026-12-03 register v1.18); D10-10 remains a non-boundary residue |
+| `X-13` tenant-key check | Matrix §10.2 | ✅ **Enforced since `ADR-0014`** (2026-08-04) — category 12; *(prior row said "Not scheduled — unmet", stale)* |
+| `X-10` audit-mutation check | Matrix §10.2 | ✅ **Enforced since `ADR-0014`** (2026-08-04) — category 11; *(prior row said "Not scheduled — unmet", stale)* |
+| `SID-DET-10` + A1/A2 + `SID-DET-9` string-literal limb + labelling act | `ADR-0125`/`ADR-0178` | Not executable — missing authority artifacts; **`BLK-03`** |
+
+---
+
+### 2026-12-03 — `ADR-0012` debt partially paid; five `SID-DET` categories enforced
+
+**Authority:** [`ADR-0012`](../00-governance/adr/ADR-0012-scaffold-port-inversion-debt.md) §4 (wave
+table) · [`ADR-0178`](../00-governance/adr/ADR-0178-impl-220-sid-int-checker-implementation-authority.md)
+(implementation authority, accepted 2026-11-21)
+
+- **Wave 1 paid 2026-11-22**: `EventStream` declared in `liboora_contracts` (`EventBus` implements it);
+  Business's one-method `TenantTierSource` port. Both wave-1 exceptions removed from the manifest.
+- **Wave 2, audit limb paid 2026-12-03**: `AuditSink` declared in `liboora_contracts`
+  (`AuditTrail` implements it) and `EventPublisher` (`EventBus` implements it); fourteen domain
+  `EventBus` fields retyped; the `domain/library → platform/audit` exception **removed**. The
+  wave-2 event limb is residual — `membership.dart` keeps `platform/event` solely for the
+  `MM-BR-035` register enum, whose relocation is an ownership change requiring its own ADR before
+  the **2026-12-31** expiry.
+- **`app → domain/library` (never waived) closed with `TASK-D10`**: the demo surfaces are gone
+  (D10-1…D10-9 complete); the checker's nine blocking findings on this edge disappeared with the
+  code, not by a waiver.
+- **Enforcement capability**: the five executable `SID-DET` criteria (`-5`, `-6`, `-8`, `-9`
+  port/type limb, `-11`) are now checker-enforced with 35 tests, semantics cited not redefined
+  from `ADR-0125` (`ADR-0178`). Residues (`SID-DET-10`, A1/A2, string-literal limb, labelling)
+  remain **unmet** per `SID-4.56` and tracked as `BLK-03`.
 
 ---
 
@@ -178,4 +203,5 @@ edges, four cycle-breaking patterns, and a three-layer CI enforcement design wit
 
 | Version | Date | Change |
 |---|---|---|
+| v1.1 | 2026-12-03 | Added the 2026-12-03 entry (wave-1/2 payment, `TASK-D10` edge closure, `ADR-0178` five-criteria enforcement) and refreshed the standing-debt table: wave 1 ✅ paid, the nine `app → domain/library` ✅ paid, `X-10`/`X-13` corrected to enforced per `ADR-0014` (prior rows were stale since 2026-08-04), and the `BLK-03` residue row added. |
 | v1.0 | 2026-08-04 | Created during Phase 6 of the Student Identity migration. Backfilled the 2026-07-30 baseline and the 2026-08-02 rank-7.5 entry so the record is continuous rather than starting mid-history. |

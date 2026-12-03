@@ -28,6 +28,46 @@ early. Entries below are grouped by date under `Unreleased` and reflect actual c
 
 ## [Unreleased]
 
+### 2026-12-03 — ADR-0012 wave-2 payment, PRD-014/PRD-016 conformance repairs, ADR-0178 registration
+
+#### Added
+
+- **`EventPublisher` and `AuditSink` ports** in the rank-0 `liboora_contracts` package — the
+  `ADR-0012` wave-2 inversions. `EventBus` implements `EventPublisher`; `AuditTrail` implements
+  `AuditSink`; fourteen domain `EventBus` field types retyped across five BC files and the fee
+  audit field retyped to `AuditSink`. The `platform/audit` exception was **removed** from the
+  manifest (edge paid); the `platform/event` residual (the `MM-BR-035` event register) remains
+  under a dated exception that **expires 2026-12-31** and needs its own ADR.
+- **Audit envelope** (`PRD-016` D-016-01/02): `AuditEntry` now carries
+  `eventId`/`schemaVersion`/`correlationId`/`causationId`/`aggregateId`; `AuditTrail` stamps
+  server time from the injected `Clock`, deduplicates by event id, partitions reads by tenant
+  (`crossTenantAccess` refused), and exposes `controlPlaneEntries()` for the autonomy sentinel
+  partition.
+- **Entitlement repairs** (`PRD-014` D-014-02/03): `EntitlementService.check` takes the tenant
+  explicitly; `tierOf` fails loudly (`notFound`) for unregistered tenants instead of silently
+  defaulting to the starter tier.
+- **Contract tests**: `test/audit_trail_contract_test.dart` (9 tests, `AUD-AC-007`…`012`) and
+  `test/entitlement_test.dart` (9 tests, `ENT-AC-008`/`ENT-011` + gate semantics), with honest
+  disclaimers for the owner-blocked ACs (`D-014-01`/`-04`).
+
+#### Fixed
+
+- **Documentation truth-corrections**: `IMPLEMENTATION_BLOCKER_REGISTER.md` v1.17/v1.18 —
+  `BLK-03`'s five-criteria portion recorded executed under `ADR-0178` (blocker stays OPEN for
+  `SID-DET-10`/A1/A2 + labelling); `BLK-01` corrected by measurement — **D10-1…D10-9 complete**
+  (all demo/debug tokens ×0 in `lib/` and `test/`; sign-in discloses unavailability via
+  `canSignIn`), **D10-10 execution open** behind Google Sign-In (`ADR-0146`); §3.1's stale
+  "gate 3 exits 1" narrative corrected. `IMPLEMENTATION_STATUS.md` v1.4 and the root README's status notes
+  refreshed to the measured gates: format/analyze clean, **checker exit 0** (21 dated-debt
+  findings across 9 edges, 0 blocking), architecture **307/307**, full suite **991/991**,
+  `autonomy` package **171/171**.
+
+#### Registered
+
+- **`ADR-0178` registered Accepted** in `ADR-INDEX.md` (end-of-file addendum, zero citation cost)
+  after its §5 verification battery was re-executed green; both post-acceptance registration
+  acts of its §9 are now performed.
+
 ### 2026-08-04 — Student Identity architecture migrated into code
 
 #### Added

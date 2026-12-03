@@ -150,22 +150,25 @@ void main() {
   });
 
   group('AUD-AC-012 · the recorded time is server time', () {
-    test('the authoritative moment comes from the trail clock, never epoch 0',
-        () {
-      final audit = _trail();
-      audit.append(
-        tenantId: const TenantId('tnt_a'),
-        actor: 'system',
-        action: 'fee.collect',
-        target: 'stu_1',
-      );
-      expect(
-        audit.forTenant(const TenantId('tnt_a')).single.at,
-        _serverNow,
-        reason: 'D-016-02: an absent time previously recorded epoch zero; '
-            'the trail now stamps server time itself',
-      );
-    });
+    test(
+      'the authoritative moment comes from the trail clock, never epoch 0',
+      () {
+        final audit = _trail();
+        audit.append(
+          tenantId: const TenantId('tnt_a'),
+          actor: 'system',
+          action: 'fee.collect',
+          target: 'stu_1',
+        );
+        expect(
+          audit.forTenant(const TenantId('tnt_a')).single.at,
+          _serverNow,
+          reason:
+              'D-016-02: an absent time previously recorded epoch zero; '
+              'the trail now stamps server time itself',
+        );
+      },
+    );
 
     test('a producer-asserted moment survives only as a non-authoritative '
         'payload field', () {
@@ -218,18 +221,8 @@ void main() {
       final audit = _trail(ctx: ctx);
       const a = TenantId('tnt_a');
       const b = TenantId('tnt_b');
-      audit.append(
-        tenantId: a,
-        actor: 'x',
-        action: 'a.One',
-        target: 't1',
-      );
-      audit.append(
-        tenantId: b,
-        actor: 'x',
-        action: 'b.One',
-        target: 't2',
-      );
+      audit.append(tenantId: a, actor: 'x', action: 'a.One', target: 't1');
+      audit.append(tenantId: b, actor: 'x', action: 'b.One', target: 't2');
       audit.append(
         tenantId: const TenantId('autonomy'),
         actor: 'system',
@@ -247,7 +240,8 @@ void main() {
       expect(
         control.map((e) => e.tenantId),
         everyElement(isNot(anyOf(a, b))),
-        reason: 'the control-plane read never returns a tenant entry '
+        reason:
+            'the control-plane read never returns a tenant entry '
             '(AUD-FR-016, AUD-AC-009)',
       );
     });

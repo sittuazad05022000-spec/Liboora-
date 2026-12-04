@@ -92,6 +92,7 @@ tested** (35/35). The remaining limbs — `SID-DET-10` (pending A2), the `SID-DE
 | 4 · `flutter test test/architecture/` ◄ blocks merge | ✅ **309/309** |
 | 5 · `flutter test` | ✅ **1005/1005** |
 | 6 · `flutter build web --release` | ✅ Builds |
+| Android release APK | ✅ **Signed release APK delivered** — `build/app/outputs/flutter-apk/app-release.apk` (50.5 MB; `com.liboora.app` v1.0.0+1; minSdk 24 / targetSdk 36; zipalign clean; signed with the production 4096-bit RSA keystore via gitignored `android/key.properties`). ⛔ On-device verification is an operator dependency: the sandbox exposes no VT-x/KVM, so the emulator cannot run here. |
 
 **Gate 3 is green since the v1.18 register correction — and it turned green the required way.** The nine
 `app → domain/library` blocking findings were owned by `TASK-D10`'s demo surfaces (D10-1…D10-9, now complete);

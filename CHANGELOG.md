@@ -28,6 +28,31 @@ early. Entries below are grouped by date under `Unreleased` and reflect actual c
 
 ## [Unreleased]
 
+### 2026-12-04 (2) — Android production configuration and signed release APK
+
+#### Added
+
+- **Production signing** — `android/app/build.gradle.kts` reads `android/key.properties`
+  (gitignored; the 4096-bit RSA keystore itself lives outside the repository) and signs the
+  release build with the production key; contributor machines without the keystore fall back to
+  the debug key so `flutter run --release` keeps working. Verified: `apksigner verify` reports
+  `CN=Liboora, OU=Product, O=Liboora, …, C=IN`.
+- **Gradle daemon heap tuned for resource-constrained build hosts** — the template's `-Xmx8G`
+  exceeded the 7 GB sandbox and killed the daemon mid-build; `-Xmx2G` + `workers.max=2` builds
+  the same APK on any host.
+
+#### Delivered
+
+- `build/app/outputs/flutter-apk/app-release.apk` — 50.5 MB, package `com.liboora.app`,
+  versionCode 1 / versionName 1.0.0, minSdk 24 / targetSdk 36, zipalign clean, signed with the
+  production keystore (SHA-256 `6fd99b45…`). Verified via `apksigner verify`, `aapt dump badging`
+  and `zipalign -c`. The manifest declares **no** runtime permissions — least-privilege correct
+  for an offline-first V1 whose sign-in surface honestly discloses unavailability (`canSignIn`).
+- ⛔ **On-device workflow verification is an operator dependency**: this sandbox exposes **no
+  VT-x/KVM** (`/dev/kvm` absent, `vmx|svm` count 0, non-root), so the x86_64 emulator cannot run
+  here. The APK's structural verification above stands in; a device or KVM-equipped host is
+  required for the install-and-tap pass.
+
 ### 2026-12-04 — Final end-to-end product audit: cross-tenant leak, dev boot, fee events, suspension, restart survival
 
 #### Fixed

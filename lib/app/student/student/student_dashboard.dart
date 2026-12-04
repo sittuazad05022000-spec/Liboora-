@@ -171,7 +171,9 @@ class StudentTodayPage extends StatelessWidget {
             child: EmptyState(
               icon: Icons.login_outlined,
               title: 'Not checked in yet',
-              message: 'Scan the QR code at reception when you arrive.',
+              // ATT-FR-008: V1 attendance is desk-verified; there is no QR
+              // code to scan (ADRs 0024/0025/0028 PROPOSED).
+              message: 'Check in at the reception desk when you arrive.',
             ),
           )
         else

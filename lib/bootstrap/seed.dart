@@ -35,14 +35,17 @@ const kOtherBranch = BranchId('brn_kota');
 
 Future<void> seedDemoData(AppContainer c, List<Account> accounts) async {
   _seedTenants(c);
-  _seedBranches(c);
-  _seedPolicies(c);
   _seedAccounts(c, accounts);
 
   // ── Demo tenant ────────────────────────────────────────────────
   // MM-FR-007: plans are tenant/branch-scoped, so the catalogue is seeded
-  // inside the scope it belongs to rather than once globally.
+  // inside the scope it belongs to rather than once globally. Branches and
+  // policies are tenant-partitioned too (the final audit closed the
+  // cross-tenant leak), so they seed inside their own scope as well — a
+  // partitioned store refuses to write without its tenant in scope.
   c.enterScope(tenant: kDemoTenant, branch: kDemoBranch, actor: 'seed');
+  _seedBranches(c, tenant: kDemoTenant);
+  _seedPolicies(c, tenant: kDemoTenant);
   _seedPlans(c, tenant: kDemoTenant, branch: kDemoBranch);
   _seedSeatLayout(c);
   await _seedStudents(c);
@@ -50,6 +53,8 @@ Future<void> seedDemoData(AppContainer c, List<Account> accounts) async {
 
   // ── Second tenant, so isolation is visible ─────────────────────
   c.enterScope(tenant: kOtherTenant, branch: kOtherBranch, actor: 'seed');
+  _seedBranches(c, tenant: kOtherTenant);
+  _seedPolicies(c, tenant: kOtherTenant);
   _seedPlans(c, tenant: kOtherTenant, branch: kOtherBranch);
   _seedOtherTenantSeats(c);
   await _seedOtherTenantStudents(c);
@@ -82,43 +87,54 @@ void _seedTenants(AppContainer c) {
 
 /// Branch display records, owned by **BC-06** rather than by `Tenant`.
 ///
-/// These three `BranchDisplay` records carry exactly the fields the previous
+/// These `BranchDisplay` records carry exactly the fields the previous
 /// `Tenant.branches` list carried, so no screen changes what it shows. What
 /// changed is *who owns them*: `IMPL-801` removed `Branch` from
 /// `platform/tenancy` (defect `D-013-01`, `ADR-0050` §3.1), and Bounded
 /// Context Map L210 puts branches in BC-06.
+///
+/// Seeded **per tenant, inside its scope** (final audit): branch ids are only
+/// unique within a tenant, and a partitioned store refuses a tenant-less
+/// write, so the pre-audit version — which wrote all three records into one
+/// global map from no scope — is precisely the leak this closes.
 ///
 /// ⛔ This seeds **display data only**. It enforces no `LIB-9.1` one-branch
 /// rule and creates no `Floor` or `Zone` — `PRD-002` `LIB-9`…`LIB-11` remain
 /// unimplemented. The two-branch demo tenant is seed data for the branch
 /// switcher, ⛔ **not** a claim that multi-branch is supported (that is V3,
 /// per Bounded Context Map L210 and open question `Q-02`).
-void _seedBranches(AppContainer c) {
-  c.branches.save(
-    const BranchDisplay(
-      id: kDemoBranch,
-      name: 'Lajpat Nagar',
-      address: 'Block C, Lajpat Nagar II, New Delhi',
-    ),
-  );
-  c.branches.save(
-    const BranchDisplay(
-      id: kDemoBranchTwo,
-      name: 'Saket',
-      address: 'Press Enclave Road, Saket, New Delhi',
-    ),
-  );
-  c.branches.save(
-    const BranchDisplay(
-      id: kOtherBranch,
-      name: 'Kota Main',
-      address: 'Talwandi, Kota, Rajasthan',
-    ),
-  );
+void _seedBranches(AppContainer c, {required TenantId tenant}) {
+  final records = tenant == kDemoTenant
+      ? const [
+          (
+            kDemoBranch,
+            'Lajpat Nagar',
+            'Block C, Lajpat Nagar II, New Delhi',
+          ),
+          (kDemoBranchTwo, 'Saket', 'Press Enclave Road, Saket, New Delhi'),
+        ]
+      : const [(kOtherBranch, 'Kota Main', 'Talwandi, Kota, Rajasthan')];
+  for (final (id, name, address) in records) {
+    c.branches.save(BranchDisplay(id: id, name: name, address: address));
+  }
 }
 
-void _seedPolicies(AppContainer c) {
+void _seedPolicies(AppContainer c, {required TenantId tenant}) {
   final from = DateTime(DateTime.now().year, 1, 1);
+
+  if (tenant == kOtherTenant) {
+    c.policies.save(
+      BranchPolicy(
+        branchId: kOtherBranch,
+        workingHours: const WorkingHours(
+          opensAt: 5 * 60,
+          closesAt: 24 * 60 - 1,
+        ),
+        effectiveFrom: from,
+      ),
+    );
+    return;
+  }
 
   // 06:00 – 23:00, the realistic window for an Indian study hall.
   c.policies.save(
@@ -133,13 +149,6 @@ void _seedPolicies(AppContainer c) {
     BranchPolicy(
       branchId: kDemoBranchTwo,
       workingHours: const WorkingHours(opensAt: 7 * 60, closesAt: 22 * 60),
-      effectiveFrom: from,
-    ),
-  );
-  c.policies.save(
-    BranchPolicy(
-      branchId: kOtherBranch,
-      workingHours: const WorkingHours(opensAt: 5 * 60, closesAt: 24 * 60 - 1),
       effectiveFrom: from,
     ),
   );
@@ -229,7 +238,9 @@ MembershipPlan _planFor(AppContainer c, TenantId tenant, String base) {
 /// (`SID-4.11`) at boot, so a regression in either fails loudly here instead of
 /// silently in production.
 void _seedAccounts(AppContainer c, List<Account> accounts) {
-  const demo = 'tnt_aspirants';
+  // Derived from the constant, never duplicated: a second copy of the tenant
+  // id string would drift the first time one of them changed.
+  final demo = kDemoTenant.value;
 
   // Mints the identity for a seeded account exactly as BC-18 does in
   // production. There is deliberately no path here that builds an Account
@@ -244,7 +255,7 @@ void _seedAccounts(AppContainer c, List<Account> accounts) {
       personId: identityFor('acc_owner', 'Rajesh Sharma'),
       phone: '9810000001',
       displayName: 'Rajesh Sharma',
-      roles: const {
+      roles: {
         demo: {AccessRole.owner},
       },
     ),
@@ -253,7 +264,7 @@ void _seedAccounts(AppContainer c, List<Account> accounts) {
       personId: identityFor('acc_manager', 'Priya Nair'),
       phone: '9810000002',
       displayName: 'Priya Nair',
-      roles: const {
+      roles: {
         demo: {AccessRole.manager},
       },
     ),
@@ -262,7 +273,7 @@ void _seedAccounts(AppContainer c, List<Account> accounts) {
       personId: identityFor('acc_reception', 'Amit Kumar'),
       phone: '9810000003',
       displayName: 'Amit Kumar',
-      roles: const {
+      roles: {
         demo: {AccessRole.reception},
       },
     ),
@@ -271,7 +282,7 @@ void _seedAccounts(AppContainer c, List<Account> accounts) {
       phone: '9810000004',
       displayName: 'Sneha Verma',
       personId: identityFor('acc_student', 'Sneha Verma'),
-      roles: const {
+      roles: {
         demo: {AccessRole.student},
       },
     ),
@@ -280,7 +291,7 @@ void _seedAccounts(AppContainer c, List<Account> accounts) {
       personId: identityFor('acc_parent', 'Suresh Verma'),
       phone: '9810000005',
       displayName: 'Suresh Verma',
-      roles: const {
+      roles: {
         demo: {AccessRole.parent},
       },
     ),
@@ -513,7 +524,7 @@ Future<void> _seedStudents(AppContainer c) async {
           : null,
     );
     records.add(student.id);
-    c.studentAccountLinks[r.phone] = student.id;
+    c.linkStudentAccount(r.phone, student.id);
 
     final plan = _planFor(c, kDemoTenant, r.plan);
 
@@ -546,27 +557,25 @@ Future<void> _seedStudents(AppContainer c) async {
       paymentAlreadyReceived: true,
     );
 
-    // Fee: raise the plan price, collect fully or partially.
-    await c.raiseFeeDue(
-      actorRole: owner,
-      studentId: student.id,
-      description: '${plan.name} — ${_monthName(c.clock.today().month)}',
-      amount: plan.price,
-      sourceRef: plan.id,
-    );
+    // `E-07` — the due is raised by the fee consumer on receipt of
+    // membership.MembershipCreated (FROZEN PRD-008 §11), priced from the
+    // fact's own snapshot. The seeder drives no RaiseFeeDue here: raising
+    // one explicitly would double-bill the event-mandated due.
     if (r.paidInFull) {
       await c.collectFee(
         actorRole: owner,
         studentId: student.id,
         amount: plan.price,
-        mode: records.length.isEven ? PaymentMode.upi : PaymentMode.cash,
+        // IDV-010 / ADR-0130: V1 is cash-only — no UPI, card or bank
+        // rails exist to record a payment against.
+        mode: PaymentMode.cash,
       );
     } else {
       await c.collectFee(
         actorRole: owner,
         studentId: student.id,
         amount: plan.price.prorate(50, 100),
-        mode: PaymentMode.upi,
+        mode: PaymentMode.cash,
         note: 'Part payment',
       );
     }
@@ -608,7 +617,9 @@ Future<void> _seedTodaysAttendance(
     await c.checkIn(
       actorRole: AccessRole.reception,
       studentId: records[i],
-      method: i.isEven ? VerificationMethod.qr : VerificationMethod.gps,
+      // ATT-FR-008: V1 attendance is desk-verified; scanning is not
+      // implemented (ADRs 0024/0025/0028 PROPOSED).
+      method: VerificationMethod.manual,
     );
   }
 
@@ -669,18 +680,3 @@ Future<void> _seedOtherTenantStudents(AppContainer c) async {
   }
   c.clock.unpin();
 }
-
-String _monthName(int m) => const [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-][m - 1];

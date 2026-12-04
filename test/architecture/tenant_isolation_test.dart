@@ -55,6 +55,7 @@ import 'package:liboora/domain/library/attendance/attendance.dart';
 import 'package:liboora/domain/library/enrollment/enrollment.dart';
 import 'package:liboora/domain/library/fee/fee.dart';
 import 'package:liboora/domain/library/membership/membership.dart';
+import 'package:liboora/domain/library/policy/policy.dart';
 import 'package:liboora/domain/library/seating/seating.dart';
 import 'package:liboora/domain/person/person.dart';
 import 'package:liboora/platform/data/data.dart';
@@ -80,6 +81,11 @@ final DateTime _day = DateTime.utc(2026, 8, 20);
 const Map<String, String> _globalByDesign = {
   // BC-10. BC Map §11: "Global. No tenantId. Keyed on PersonId. Rank 7.5."
   'PersonIdentityRepository': 'BC-10 Global Person Identity',
+  // BC-11. BC Map §11: "BC-11→17 Student Network — Global. No tenantId.
+  // Keyed on PersonId." A presence record is keyed on PersonId and stores
+  // no name (SID-BR-11); partitioning it would fork one person's social
+  // presence per library, exactly what ID-2 forbids.
+  'SocialPresenceRepository': 'BC-11→17 Student Network',
 };
 
 /// Establishes an ambient tenant. `enter` is all-named and `correlationId` is
@@ -191,19 +197,39 @@ Membership _membership(String n, StudentRecordId student) =>
       term: DateRange.days(_day, 30),
     );
 
-/// Every `implements *Repository` class declared under `lib/`.
+/// Every repository implementation declared under `lib/`, found two ways.
+///
+/// The `implements`-clause scan alone had a hole the final audit measured:
+/// a repository may implement a *differently-named port* — `PolicyRepository
+/// implements PolicyReader`, `BranchDisplayRepository implements
+/// BranchReader` — and neither name ends the clause with `Repository`, so
+/// both escaped the enumeration entirely and the coverage test asserted
+/// nothing about them. The declaration scan closes that: every class whose
+/// own name ends in `Repository` is enumerated too, with an optional
+/// `InMemory` prefix stripped so implementation and interface collapse onto
+/// one name.
+///
+/// Both scans run on comment-stripped source: a doc comment that *documents*
+/// a repository ("the PolicyRepository class…") must not be mistaken for a
+/// declaration, exactly as the BC-10 scan below refuses to punish
+/// documentation of its prohibition.
 Set<String> _declaredRepositoryImplementations() {
   final found = <String>{};
   for (final entity in Directory('lib').listSync(recursive: true)) {
     if (entity is! File || !entity.path.endsWith('.dart')) continue;
-    final matches = RegExp(
+    final source = _codeOnly(entity.readAsStringSync());
+    for (final m in RegExp(
       r'implements\s+([A-Za-z0-9_,\s]+?)\s*\{',
-    ).allMatches(entity.readAsStringSync());
-    for (final m in matches) {
+    ).allMatches(source)) {
       for (final raw in m.group(1)!.split(',')) {
         final name = raw.trim();
         if (name.endsWith('Repository')) found.add(name);
       }
+    }
+    for (final m in RegExp(r'\bclass\s+([A-Za-z0-9_]+)').allMatches(source)) {
+      var name = m.group(1)!;
+      if (name.startsWith('InMemory')) name = name.substring('InMemory'.length);
+      if (name.endsWith('Repository')) found.add(name);
     }
   }
   return found;
@@ -257,6 +283,8 @@ void main() {
         'SeatLayoutRepository',
         'SeatAllocationRepository',
         'FeeLedgerRepository',
+        'PolicyRepository',
+        'BranchDisplayRepository',
       };
 
       final uncovered =

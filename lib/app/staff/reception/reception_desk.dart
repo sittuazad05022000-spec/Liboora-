@@ -149,8 +149,11 @@ class _ReceptionDeskState extends State<ReceptionDesk> {
                       onChanged: (v) => setState(() => _query = v),
                       autofocus: false,
                       decoration: InputDecoration(
-                        hintText: 'Scan or type name / phone',
-                        prefixIcon: const Icon(Icons.qr_code_scanner, size: 20),
+                        hintText: 'Type name / phone',
+                        // ATT-FR-008: no scanner exists in V1 — the desk
+                        // searches and verifies by hand, so the field says
+                        // and shows that.
+                        prefixIcon: const Icon(Icons.person_search, size: 20),
                         suffixIcon: _query.isEmpty
                             ? null
                             : IconButton(

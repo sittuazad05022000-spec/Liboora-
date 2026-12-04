@@ -213,19 +213,19 @@ void main() {
     });
 
     test(
-      'development profile fails INV-9 (values outside production ranges)',
+      'development profile passes all invariants (relaxed within ranges)',
       () {
         final violations = validateAuthInvariants(
           AuthConfiguration.development,
         );
-        expect(violations, isNotEmpty, reason: _formatViolations(violations));
-        expect(
-          violations.any((v) => v.rule.contains('INV-9')),
-          isTrue,
-          reason:
-              'development values are intentionally non-production; '
-              'CFG-2=0s, CFG-3=1000, CFG-5(staff)=8h, CFG-11=20 all violate INV-9 ranges',
-        );
+        // CONFIGURATION_GUIDE §4 rule 4: INV-1…INV-9 are validated in EVERY
+        // environment, including development — "Relaxed values must still be
+        // internally consistent." §5 allows a value outside its declared
+        // range only via an ADR; none exists. The pre-audit development
+        // profile violated INV-9 on seven parameters and INV-7 outright,
+        // which made the product build refuse to boot (main.dart validates
+        // before starting).
+        expect(violations, isEmpty, reason: _formatViolations(violations));
       },
     );
 
@@ -234,12 +234,12 @@ void main() {
       expect(violations, isEmpty, reason: _formatViolations(violations));
     });
 
-    test('development profile uses dev overrides', () {
+    test('development profile uses dev overrides (relaxed within ranges)', () {
       final cfg = AuthConfiguration.development;
-      expect(cfg.otpPerNumberPerHour, 20);
-      expect(cfg.otpPerOriginPerHour, 1000);
-      expect(cfg.staffIdleTimeout, Duration(hours: 8));
-      expect(cfg.otpMinInterval, Duration.zero);
+      expect(cfg.otpPerNumberPerHour, 10);
+      expect(cfg.otpPerOriginPerHour, 500);
+      expect(cfg.staffIdleTimeout, Duration(minutes: 30));
+      expect(cfg.otpMinInterval, Duration(seconds: 15));
     });
 
     test('defaults use production values', () {

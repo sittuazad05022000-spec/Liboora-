@@ -107,20 +107,41 @@ final class AuthConfiguration {
   );
 
   /// Development profile (CONFIGURATION_GUIDE.md §4).
+  ///
+  /// Relaxed for developer velocity but **within every declared range** and
+  /// internally consistent: the guide's §4 rule 4 requires INV-1…INV-9 to
+  /// pass in every environment ("Relaxed values must still be internally
+  /// consistent"), and §5 requires an ADR for any value outside its range —
+  /// none exists. `main.dart` validates this profile at startup and refuses
+  /// to boot otherwise, so a value chosen here that broke an invariant would
+  /// break the product build, not just a test.
   static const AuthConfiguration development = AuthConfiguration(
-    otpPerNumberPerHour: 20,
-    otpMinInterval: Duration.zero,
-    otpPerOriginPerHour: 1000,
-    lockDuration: Duration(minutes: 1),
+    // CFG-1: max of the declared 3–10 range.
+    otpPerNumberPerHour: 10,
+    // CFG-2: min of the declared 15–60 s range. Keeps INV-4 satisfiable:
+    // 15 s × 10 = 150 s < CFG-4's 15 min.
+    otpMinInterval: Duration(seconds: 15),
+    // CFG-3: max of the declared 50–500 range, and > CFG-1 (INV-5).
+    otpPerOriginPerHour: 500,
+    // CFG-4: min of the declared 15–60 min range.
+    lockDuration: Duration(minutes: 15),
     mobileIdleTimeout: Duration(days: 30),
-    staffIdleTimeout: Duration(hours: 8),
+    // CFG-5 (staff): 30 min — the INV-7 ceiling (NIST AAL2), already the
+    // production value.
+    staffIdleTimeout: Duration(minutes: 30),
     mobileAbsoluteLifetime: Duration(days: 90),
+    // CFG-6 (staff): 24 h — the INV-8 ceiling, the most permissive legal value.
     staffAbsoluteLifetime: Duration(hours: 24),
     trustedDeviceLifetime: Duration(days: 90),
+    // CFG-8: max of the declared 3–20 range.
     maxDevices: 20,
+    // CFG-9: min of the declared 1–72 h range.
     pendingVerificationRetention: Duration(hours: 1),
-    softDeletedRetention: Duration(days: 1),
-    accountClaimFailuresPerDay: 20,
+    // CFG-10: min of the declared 7–90 d range.
+    softDeletedRetention: Duration(days: 7),
+    // CFG-11: max of the declared 3–10 range.
+    accountClaimFailuresPerDay: 10,
+    // CFG-12: max of the declared 30 min–4 h range.
     supportElevationMaxDuration: Duration(hours: 4),
   );
 

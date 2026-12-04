@@ -221,6 +221,41 @@ class _SeatChip extends StatelessWidget {
 
     // Free seat — pick a student to assign it to.
     final students = s.students;
+    if (students.isEmpty) {
+      // LCFG-5 (Member Directory) is off by default, which leaves the
+      // directory legitimately empty — a bottom sheet with nothing in it and
+      // no explanation is a dead end, so the gate says why it is empty.
+      if (!context.mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(LiblSpace.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Assign seat ${occupancy.label}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: LiblSpace.lg),
+                const EmptyState(
+                  icon: Icons.people_outline,
+                  title: 'No students to assign',
+                  message:
+                      'No student records are visible for this branch yet. '
+                      'Enroll a student first, then assign their seat here.',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     final picked = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,

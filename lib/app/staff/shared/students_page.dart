@@ -424,62 +424,74 @@ Future<void> _collectDialog(
   StudentRecordId id,
   Money due,
 ) async {
-  var mode = PaymentMode.upi;
   final amount = TextEditingController(
     text: (due.minorUnits / 100).toStringAsFixed(0),
   );
 
   await showDialog<void>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
-        title: const Text('Collect payment'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: amount,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'Amount',
-                prefixText: '₹ ',
-                helperText: 'Balance ${due.formatted}',
-              ),
+    builder: (ctx) => AlertDialog(
+      title: const Text('Collect payment'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: amount,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Amount',
+              prefixText: '₹ ',
+              helperText: 'Balance ${due.formatted}',
             ),
-            const SizedBox(height: LiblSpace.lg),
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final m in PaymentMode.values)
-                  ChoiceChip(
-                    label: Text(m.name, style: const TextStyle(fontSize: 12)),
-                    selected: mode == m,
-                    showCheckmark: false,
-                    onSelected: (_) => setLocal(() => mode = m),
-                  ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(90, 42)),
-            onPressed: () async {
-              final rupees = int.tryParse(amount.text) ?? 0;
-              Navigator.of(ctx).pop();
-              final msg = await s.collect(id, Money.rupees(rupees), mode);
-              if (context.mounted) {
-                _toast(context, msg ?? 'Receipt issued for ₹$rupees');
-              }
-            },
-            child: const Text('Collect'),
+          const SizedBox(height: LiblSpace.lg),
+          // IDV-010 / ADR-0130: V1 is cash-only. The previous version offered
+          // every PaymentMode as a selectable chip — a recorded defect: no
+          // UPI, card or bank rail exists to record against, so a chosen
+          // mode was a fact the product could not honour.
+          const Row(
+            children: [
+              Icon(
+                Icons.payments_outlined,
+                size: 18,
+                color: LiblColors.textMuted,
+              ),
+              SizedBox(width: LiblSpace.sm),
+              Expanded(
+                child: Text(
+                  'Cash — V1 records cash payments only.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: LiblColors.textMuted,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(90, 42)),
+          onPressed: () async {
+            final rupees = int.tryParse(amount.text) ?? 0;
+            Navigator.of(ctx).pop();
+            final msg = await s.collect(
+              id,
+              Money.rupees(rupees),
+              PaymentMode.cash,
+            );
+            if (context.mounted) {
+              _toast(context, msg ?? 'Receipt issued for ₹$rupees');
+            }
+          },
+          child: const Text('Collect'),
+        ),
+      ],
     ),
   );
 }

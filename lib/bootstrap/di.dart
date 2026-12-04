@@ -115,6 +115,8 @@ final class AppContainer {
     required this.releaseSeat,
     required this.raiseFeeDue,
     required this.collectFee,
+    required this.tenants,
+    required this.studentAccountLinks,
   });
 
   // ── Kernel adapters ──────────────────────────────────────────────
@@ -296,8 +298,9 @@ final class AppContainer {
   final RaiseFeeDue raiseFeeDue;
   final CollectFee collectFee;
 
-  /// Registered tenants. Populated by the seeder.
-  final List<Tenant> tenants = [];
+  /// Registered tenants. Built in [boot] and populated by the seeder; the
+  /// store write guard consults it (TEN-BR-001).
+  final List<Tenant> tenants;
 
   /// The plan catalogue of the tenant currently in scope.
   ///
@@ -315,8 +318,26 @@ final class AppContainer {
   /// Phone number → the student record that account represents.
   ///
   /// The Identity Triad forbids deriving one id from another, so the link is
-  /// explicit and stored rather than inferred.
-  final Map<String, StudentRecordId> studentAccountLinks = {};
+  /// explicit and stored rather than inferred. Backed by a tenant-partitioned
+  /// durable store: a restored boot must still resolve the signed-in
+  /// student's own record. An in-memory map here silently emptied on every
+  /// restart (the seed ran only on the first boot), which stranded the
+  /// student dashboard behind a null subject — found in the final audit and
+  /// fixed by persisting the link like every other tenant-scoped row.
+  final TenantPartitionedStore<String> studentAccountLinks;
+
+  /// `E-11` — the student record behind a signed-in account's phone, or
+  /// `null` when this account represents no enrolled student in the tenant.
+  StudentRecordId? studentRecordIdForPhone(String phone) {
+    final value = studentAccountLinks.get(phone);
+    return value == null ? null : StudentRecordId(value);
+  }
+
+  /// Records the phone → student link for an account that cannot mint it
+  /// itself. Overwriting is ordinary: re-enrolling the same number within
+  /// the tenant re-points the link at the current record.
+  void linkStudentAccount(String phone, StudentRecordId id) =>
+      studentAccountLinks.put(phone, id.value);
 
   Tenant tenantById(TenantId id) =>
       tenants.firstWhere((t) => t.id == id, orElse: () => tenants.first);
@@ -450,6 +471,10 @@ final class AppContainer {
               )
             : null,
       );
+      // `E-11` (student limb) — record the phone → student link the
+      // signed-in surface resolves through. Persisted with the rest of the
+      // tenant's data, so it survives a restart.
+      linkStudentAccount(phone, student.id);
       return EnrolledOutcome(
         studentRecordId: student.id,
         enrollmentNumber: student.enrollmentNumber,
@@ -458,7 +483,10 @@ final class AppContainer {
       final existing = e.context['existingStudentRecordId'] as String?;
       if (existing != null) {
         // `SM-3.13` — carry the id so the desk opens the record instead of
-        // retrying.
+        // retrying. The duplicate IS this phone's record in this tenant, so
+        // the link is (re)pointed at it, which also repairs links for
+        // records enrolled before the link was persisted.
+        linkStudentAccount(phone, StudentRecordId(existing));
         return DuplicateOutcome(
           existingStudentRecordId: StudentRecordId(existing),
           message: e.message,
@@ -615,6 +643,30 @@ final class AppContainer {
       consumer: 'audit-bc01',
     );
 
+    // ATT-FR-129 / SEAT-FR-233-234 / FEE-FR-… — the attendance, seating and
+    // fee contexts' facts ride the SAME outbox into the same trail. Each
+    // subscription below is the audit side of an edge the BC Map already
+    // declares (audit observes every committed library fact, not just
+    // membership's), and each is wired here for the same reason as above.
+    // `CollectFee` itself holds no AuditSink — E-20 forbids the domain from
+    // calling audit inside its own transaction; the `fee.*` facts it
+    // publishes are the record's source instead.
+    events.subscribe(
+      'attendance.*',
+      audit.recordDomainFact,
+      consumer: 'audit-bc03',
+    );
+    events.subscribe(
+      'seating.*',
+      audit.recordDomainFact,
+      consumer: 'audit-bc04',
+    );
+    events.subscribe(
+      'fee.*',
+      audit.recordDomainFact,
+      consumer: 'audit-bc05',
+    );
+
     // ── AUTONOMY CONTROL PLANE PILOT (Task D10, decisions D1–D8a) ────
     //
     // The D5 bridge: autonomy audit entries are mirrored into the shared
@@ -697,10 +749,54 @@ final class AppContainer {
       );
     }
 
+    // ── TENANT REGISTRY + SUSPENSION GUARD (TEN-BR-001) ───────────
+    //
+    // The registry is built here, before any store, so the guard closure can
+    // capture the very list the seeder populates: `_seedTenants` appends to
+    // `container.tenants`, which is this list. A suspended tenant's writes
+    // are refused at the single choke point every tenant-scoped mutation
+    // passes through. An unknown tenant is allowed — TEN-BR-001 governs
+    // suspended tenants only, and reads stay open (suspension freezes data,
+    // it does not delete it).
+    final tenantRegistry = <Tenant>[];
+    void guardTenantWrites(TenantId tenantId) {
+      for (final t in tenantRegistry) {
+        if (t.id == tenantId && t.suspended) {
+          throw DomainError(
+            DomainErrorCode.tenantSuspended,
+            'Tenant ${tenantId.value} is suspended; data writes are refused '
+            'until the library is reinstated (TEN-BR-001).',
+            context: {'tenantId': tenantId.value},
+          );
+        }
+      }
+    }
+
     // Tenant-partitioned stores. Every one of these refuses to answer
     // without a tenant in scope — cross-tenant leaks fail loud, not silent.
-    final policies = PolicyRepository();
-    final branches = BranchDisplayRepository();
+    //
+    // BC-06 stores are persisted through the same codec discipline as the six
+    // aggregates: a restored boot must still answer "what are this branch's
+    // rules?" and "what is this branch called?" — an empty map here crashed
+    // `session.branchInfo` on every restart (final-audit finding, fixed).
+    final policyStore = TenantPartitionedStore<BranchPolicy>(
+      tenantContext,
+      durable: durable,
+      namespace: durable == null ? null : 'branch_policies',
+      encode: durable == null ? null : encodeBranchPolicy,
+      decode: durable == null ? null : decodeBranchPolicy,
+      writeGuard: guardTenantWrites,
+    );
+    final branchDisplayStore = TenantPartitionedStore<BranchDisplay>(
+      tenantContext,
+      durable: durable,
+      namespace: durable == null ? null : 'branch_displays',
+      encode: durable == null ? null : encodeBranchDisplay,
+      decode: durable == null ? null : decodeBranchDisplay,
+      writeGuard: guardTenantWrites,
+    );
+    final policies = PolicyRepository(policyStore);
+    final branches = BranchDisplayRepository(branchDisplayStore);
 
     // The six persisted aggregates. Each store is handed the durable adapter,
     // a namespace and the codec for its own type; with `durable == null` all
@@ -716,6 +812,7 @@ final class AppContainer {
       namespace: durable == null ? null : kStudentRecordsDurableNamespace,
       encode: durable == null ? null : encodeStudentRecord,
       decode: durable == null ? null : decodeStudentRecord,
+      writeGuard: guardTenantWrites,
     );
     final membershipStore = TenantPartitionedStore<Membership>(
       tenantContext,
@@ -723,6 +820,7 @@ final class AppContainer {
       namespace: durable == null ? null : 'memberships',
       encode: durable == null ? null : encodeMembership,
       decode: durable == null ? null : decodeMembership,
+      writeGuard: guardTenantWrites,
     );
     // MM-FR-006: the plan is a separate aggregate root, so it gets its own
     // store and its own durable namespace. Sharing one would make a single
@@ -733,6 +831,7 @@ final class AppContainer {
       namespace: durable == null ? null : 'membership_plans',
       encode: durable == null ? null : encodeMembershipPlan,
       decode: durable == null ? null : decodeMembershipPlan,
+      writeGuard: guardTenantWrites,
     );
     final attendanceStore = TenantPartitionedStore<AttendanceDay>(
       tenantContext,
@@ -740,6 +839,7 @@ final class AppContainer {
       namespace: durable == null ? null : 'attendance_days',
       encode: durable == null ? null : encodeAttendanceDay,
       decode: durable == null ? null : decodeAttendanceDay,
+      writeGuard: guardTenantWrites,
     );
     final seatLayoutStore = TenantPartitionedStore<SeatLayout>(
       tenantContext,
@@ -747,6 +847,7 @@ final class AppContainer {
       namespace: durable == null ? null : 'seat_layouts',
       encode: durable == null ? null : encodeSeatLayout,
       decode: durable == null ? null : decodeSeatLayout,
+      writeGuard: guardTenantWrites,
     );
     final seatAllocationStore = TenantPartitionedStore<SeatAllocation>(
       tenantContext,
@@ -754,6 +855,7 @@ final class AppContainer {
       namespace: durable == null ? null : 'seat_allocations',
       encode: durable == null ? null : encodeSeatAllocation,
       decode: durable == null ? null : decodeSeatAllocation,
+      writeGuard: guardTenantWrites,
     );
     final ledgerStore = TenantPartitionedStore<FeeLedger>(
       tenantContext,
@@ -761,6 +863,18 @@ final class AppContainer {
       namespace: durable == null ? null : 'fee_ledgers',
       encode: durable == null ? null : encodeFeeLedger,
       decode: durable == null ? null : decodeFeeLedger,
+      writeGuard: guardTenantWrites,
+    );
+
+    // `E-11` — the phone → student link, persisted for the same reason the
+    // aggregates are: the student subject resolution must survive a restart.
+    final studentAccountLinksStore = TenantPartitionedStore<String>(
+      tenantContext,
+      durable: durable,
+      namespace: durable == null ? null : 'student_account_links',
+      encode: durable == null ? null : (s) => s,
+      decode: durable == null ? null : (s) => s,
+      writeGuard: guardTenantWrites,
     );
 
     // ── RESTORE, BEFORE ANYTHING ELSE TOUCHES A STORE ──────────────
@@ -776,7 +890,10 @@ final class AppContainer {
         attendanceStore.restore() +
         seatLayoutStore.restore() +
         seatAllocationStore.restore() +
-        ledgerStore.restore();
+        ledgerStore.restore() +
+        policyStore.restore() +
+        branchDisplayStore.restore() +
+        studentAccountLinksStore.restore();
 
     final students = InMemoryStudentRepository(studentStore);
     // IMPL-407: BC-25 Configuration has no implementation yet, so the port is
@@ -808,6 +925,28 @@ final class AppContainer {
     );
     final ledgers = InMemoryFeeLedgerRepository(ledgerStore);
     final outstanding = OutstandingBalanceService(ledgers);
+
+    // `E-07` / `FEE-FR-007` — membership facts raise fee dues (FROZEN
+    // PRD-008 §11). The consumer is wired here, at the composition root,
+    // because it spans BC-02 (the fact's producer) and BC-05 (the ledger its
+    // write port owns): no lower module may know both.
+    final feeDueFromMembership = FeeDueFromMembershipFacts(
+      repo: ledgers,
+      events: events,
+      clock: clock,
+      ids: ids,
+      tenant: tenantContext,
+    );
+    events.subscribe(
+      'membership.MembershipCreated',
+      feeDueFromMembership.onMembershipCreated,
+      consumer: 'fee-e07',
+    );
+    events.subscribe(
+      'membership.MembershipRenewed',
+      feeDueFromMembership.onMembershipRenewed,
+      consumer: 'fee-e07',
+    );
     final seatMap = SeatMapService(
       layouts: seatLayouts,
       allocations: seatAllocations,
@@ -1109,13 +1248,14 @@ final class AppContainer {
       collectFee: CollectFee(
         repo: ledgers,
         idempotency: idempotency,
-        audit: audit,
         events: events,
         clock: clock,
         ids: ids,
         tenant: tenantContext,
         pdp: pdp,
       ),
+      tenants: tenantRegistry,
+      studentAccountLinks: studentAccountLinksStore,
     );
 
     // Law L1 (acyclic) is the one law with zero exceptions, and it is never

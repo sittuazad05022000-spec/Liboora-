@@ -1,4 +1,4 @@
-/// Serialisation for the six persisted aggregates.
+/// Serialisation for the persisted aggregates.
 ///
 /// **Why this file is in `bootstrap/` and not in `platform/data`.**
 ///
@@ -582,7 +582,7 @@ SeatAllocation decodeSeatAllocation(String raw) {
 }
 
 // ───────────────────────────────────────────────────────────────────
-// 7 — BranchPolicy (BC-06 Library Policy)
+// 6 — BranchPolicy (BC-06 Library Policy)
 // ───────────────────────────────────────────────────────────────────
 
 String encodeBranchPolicy(BranchPolicy p) => jsonEncode({
@@ -616,7 +616,7 @@ BranchPolicy decodeBranchPolicy(String raw) {
 }
 
 // ───────────────────────────────────────────────────────────────────
-// 8 — BranchDisplay (BC-06 Library Policy)
+// 7 — BranchDisplay (BC-06 Library Policy)
 // ───────────────────────────────────────────────────────────────────
 
 String encodeBranchDisplay(BranchDisplay b) => jsonEncode({
@@ -633,6 +633,10 @@ BranchDisplay decodeBranchDisplay(String raw) {
     address: m['address']! as String,
   );
 }
+
+// ───────────────────────────────────────────────────────────────────
+// 8 — FeeLedger (BC-05 Fee & Collection)
+// ───────────────────────────────────────────────────────────────────
 
 String encodeFeeLedger(FeeLedger l) => jsonEncode({
   'studentRecordId': l.studentRecordId.value,

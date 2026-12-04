@@ -32,7 +32,9 @@ extension StudentSubject on SessionController {
     final phone = accountPhone;
     if (phone == null) return null;
     return switch (role) {
-      AccessRole.student => container.studentAccountLinks[phone],
+      // Resolved through the container's persisted phone → student link, not
+      // an in-memory map: a restored boot must still resolve the subject.
+      AccessRole.student => container.studentRecordIdForPhone(phone),
       AccessRole.parent => null, // D10-10 blocked — no real parent→student link
       AccessRole.owner || AccessRole.manager || AccessRole.reception => null,
     };

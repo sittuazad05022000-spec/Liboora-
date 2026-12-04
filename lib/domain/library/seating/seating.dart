@@ -118,6 +118,11 @@ final class AssignSeat {
   }) async {
     pdp.require(actorRole, Permission.assignSeat);
 
+    // `E-17` / PRD-014 — the branch's seat allowance is a tier entitlement,
+    // checked before any allocation is written, in the same shape as
+    // EnrollStudent's student check. Each assignment consumes one seat.
+    entitlements.check(tenant.tenantId, Feature.seats);
+
     final today = clock.today();
     final v = validity.forStudent(studentId, today);
 

@@ -82,7 +82,10 @@ final class CheckInStudent {
   Future<({AttendanceDay day, bool duplicate, bool flagged})> call({
     required AccessRole actorRole,
     required StudentRecordId studentId,
-    VerificationMethod method = VerificationMethod.qr,
+    // ATT-FR-008 — V1 records desk-verified attendance: scanning (QR/GPS/
+    // WiFi) is unimplemented (ADRs 0024/0025/0028 PROPOSED), so the honest
+    // default is the method the desk actually performs.
+    VerificationMethod method = VerificationMethod.manual,
     IdempotencyKey? key,
   }) async {
     pdp.require(actorRole, Permission.recordAttendance);
@@ -187,7 +190,8 @@ final class CheckOutStudent {
     day.checkOut(
       Punch(
         at: clock.now(),
-        method: VerificationMethod.qr,
+        // ATT-FR-008 — same V1 truth as the check-in default above.
+        method: VerificationMethod.manual,
         idempotencyKey: IdempotencyKey(ids.next('punch')),
       ),
     );

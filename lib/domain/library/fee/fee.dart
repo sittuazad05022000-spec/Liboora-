@@ -127,11 +127,17 @@ final class RaiseFeeDue {
 /// Idempotent by construction. Charging a student twice because the network
 /// hiccupped is the single most trust-destroying bug this product can ship,
 /// so the guard sits before the aggregate, not in the UI.
+///
+/// **Audit rides the outbox (E-20).** This class deliberately holds no
+/// [AuditSink]: the `fee.FeePaymentReceived` fact it publishes IS the audit
+/// record's source, delivered by the bus subscription the composition root
+/// wires. Calling audit synchronously here would order the governance write
+/// *inside* this use case's transaction, which E-20 (Bounded Context Map)
+/// forbids — audit observes committed facts, it does not participate in them.
 final class CollectFee {
   CollectFee({
     required this.repo,
     required this.idempotency,
-    required this.audit,
     required this.events,
     required this.clock,
     required this.ids,
@@ -141,7 +147,6 @@ final class CollectFee {
 
   final FeeLedgerRepository repo;
   final IdempotencyService idempotency;
-  final AuditSink audit;
   final EventPublisher events;
   final Clock clock;
   final IdGenerator ids;
@@ -152,7 +157,7 @@ final class CollectFee {
     required AccessRole actorRole,
     required StudentRecordId studentId,
     required Money amount,
-    PaymentMode mode = PaymentMode.upi,
+    PaymentMode mode = PaymentMode.cash,
     String? againstDueId,
     String? note,
     IdempotencyKey? key,
@@ -182,19 +187,6 @@ final class CollectFee {
     repo.save(ledger);
     idempotency.remember(idem, receipt);
 
-    audit.append(
-      tenantId: tenant.tenantId,
-      actor: tenant.actorId ?? 'system',
-      action: 'fee.collect',
-      target: studentId.value,
-      detail: {
-        'receiptNumber': receipt.receiptNumber,
-        'amountMinor': amount.minorUnits,
-        'mode': mode.name,
-      },
-      correlationId: tenant.correlationId,
-    );
-
     events.enqueue([
       DomainEvent(
         eventId: ids.next('evt'),
@@ -215,5 +207,119 @@ final class CollectFee {
     ]);
     await events.drain();
     return (receipt: receipt, duplicate: false);
+  }
+}
+
+/// `E-07` consumer — raises a FeeDue from membership lifecycle facts.
+///
+/// **Authority.** FROZEN `PRD-008` §11: *"A FeeDue MUST be raised on receipt
+/// of `membership.MembershipCreated`, `MembershipRenewed`,
+/// `MembershipUpgraded` or `MembershipFrozen` via E-07."* V1 implements the
+/// Created and Renewed limbs: Upgraded is not publishable (`MM-GAP-007a` —
+/// BC Map §9 omits the event), and Frozen is unreachable in V1
+/// (`MM-FR-073`/`MM-XC-009`). This is a recorded scope decision, not an
+/// omission.
+///
+/// The rules it executes, each by construction:
+///  * `FEE-FR-007` — the due is raised on receipt of the fact, by the bus
+///    subscription the composition root wires, never by the producer.
+///  * `FEE-FR-008` — the due carries the student reference, the tenant it
+///    belongs to (the store partitions it), the money as a `Money` snapshot,
+///    and the originating event id as [FeeDue.sourceRef].
+///  * `FEE-FR-009` — idempotent on the originating event id: a due whose
+///    `sourceRef` equals a previously delivered event id is never raised
+///    twice. The ledger itself is the durable record, so this survives a
+///    redelivery after a restart, not merely an in-process replay.
+///  * `FEE-FR-059` — the price is taken solely from the fact's own snapshot
+///    (`priceMinor`); the plan catalogue is never consulted, so a later plan
+///    edit cannot rewrite what was already sold.
+///  * `FEE-BR-007` (v1.5) — the V1 due-date offset is zero days, so no
+///    calendar arithmetic happens and `FEE-FR-014`'s HolidayCalendar
+///    consultation (which would travel `E-06`) is not yet reachable.
+///
+/// **Why no [PolicyDecisionPoint].** This is not a staff action; it is the
+/// mandated consequence of a committed fact, attributed to the fact's own
+/// actor. A permission check here would refuse the system its own bookkeeping.
+final class FeeDueFromMembershipFacts {
+  FeeDueFromMembershipFacts({
+    required this.repo,
+    required this.events,
+    required this.clock,
+    required this.ids,
+    required this.tenant,
+  });
+
+  final FeeLedgerRepository repo;
+  final EventPublisher events;
+  final Clock clock;
+  final IdGenerator ids;
+  final TenantContext tenant;
+
+  /// `membership.MembershipCreated` → the first term's due.
+  Future<void> onMembershipCreated(DomainEvent e) => _raise(e);
+
+  /// `membership.MembershipRenewed` → the renewal term's due.
+  Future<void> onMembershipRenewed(DomainEvent e) => _raise(e);
+
+  Future<void> _raise(DomainEvent e) async {
+    // Defensive, never inventive: a fact that does not name its student and
+    // the price actually sold raises nothing. Inventing a due with a guessed
+    // amount would be worse than missing one.
+    final studentRaw = e.payload['studentRecordId'];
+    final priceMinor = e.payload['priceMinor'];
+    if (studentRaw is! String || studentRaw.isEmpty) return;
+    if (priceMinor is! int) return;
+    if (e.tenantId != tenant.tenantId) return;
+
+    final studentId = StudentRecordId(studentRaw);
+    final existing = repo.forStudent(studentId);
+
+    // `FEE-FR-009` — durable idempotency on the originating event id.
+    if (existing != null && existing.dues.any((d) => d.sourceRef == e.eventId)) {
+      return;
+    }
+
+    final today = clock.today();
+    final planName = e.payload['planName'];
+    final due = FeeDue(
+      id: ids.next('due'),
+      description: planName is String && planName.isNotEmpty
+          ? planName
+          : 'Membership',
+      amount: Money.paise(priceMinor),
+      raisedOn: today,
+      // `FEE-BR-007` v1.5 — V1 offset is zero days, so due date == raise date.
+      dueOn: today,
+      category: FeeCategory.membership,
+      sourceRef: e.eventId,
+    );
+
+    final ledger = existing ?? repo.openFor(studentId);
+    ledger.raiseDue(due);
+    repo.save(ledger);
+
+    // Mirror RaiseFeeDue's published shape so every `fee.FeeDueRaised`
+    // consumer sees one contract regardless of who raised it. Enqueued, not
+    // drained: this consumer runs inside the bus's own drain loop, and the
+    // outer loop delivers the staged fact before the loop ends. A re-entrant
+    // drain here would recurse the delivery it is part of.
+    events.enqueue([
+      DomainEvent(
+        eventId: ids.next('evt'),
+        eventType: 'fee.FeeDueRaised',
+        tenantId: tenant.tenantId,
+        aggregateId: studentId.value,
+        occurredAt: clock.now(),
+        actorId: e.actorId,
+        correlationId: tenant.correlationId,
+        payload: {
+          'studentRecordId': studentId.value,
+          'dueId': due.id,
+          'amountMinor': due.amount.minorUnits,
+          'category': due.category.name,
+          'dueOn': due.dueOn.toIso8601String(),
+        },
+      ),
+    ]);
   }
 }

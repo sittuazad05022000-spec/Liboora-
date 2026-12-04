@@ -29,6 +29,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liboora/bootstrap/di.dart';
 import 'package:liboora/domain/library/policy/policy.dart';
+import 'package:liboora/platform/data/data.dart';
 import 'package:liboora/platform/tenancy/tenancy.dart';
 import 'package:liboora_contracts/liboora_contracts.dart';
 
@@ -163,7 +164,16 @@ void main() {
     });
 
     test('BranchReader reads back what was saved, ordered by name', () {
-      final repo = BranchDisplayRepository();
+      final ctx = MutableTenantContext()
+        ..enter(
+          tenant: const TenantId('tnt_bc06_display'),
+          branch: const BranchId('b-1'),
+          actor: 'tester',
+          correlationId: 'bc06-boundary',
+        );
+      final repo = BranchDisplayRepository(
+        TenantPartitionedStore<BranchDisplay>(ctx),
+      );
       repo.save(
         const BranchDisplay(id: BranchId('b-2'), name: 'Saket', address: 'PER'),
       );
@@ -187,7 +197,16 @@ void main() {
     test('an unknown branch is refused, never defaulted', () {
       // Same contract as PolicyReader.forBranch: a fabricated branch label is
       // worse than a loud failure.
-      final repo = BranchDisplayRepository();
+      final repo = BranchDisplayRepository(
+        TenantPartitionedStore<BranchDisplay>(
+          MutableTenantContext()..enter(
+            tenant: const TenantId('tnt_bc06_display'),
+            branch: const BranchId('b-1'),
+            actor: 'tester',
+            correlationId: 'bc06-boundary',
+          ),
+        ),
+      );
       expect(
         () => repo.displayFor(const BranchId('nope')),
         throwsA(

@@ -28,6 +28,57 @@ early. Entries below are grouped by date under `Unreleased` and reflect actual c
 
 ## [Unreleased]
 
+### 2026-12-04 — Final end-to-end product audit: cross-tenant leak, dev boot, fee events, suspension, restart survival
+
+#### Fixed
+
+- **Cross-tenant policy/branch leak (F1)** — BC-06 `PolicyRepository` and `BranchDisplayRepository`
+  were plain maps keyed by branch id only, and the seeder wrote all three tenants' rows from no
+  tenant scope: tenant A read tenant B's opening hours and fee rules, and the boot-time seeding of
+  one tenant's data into another's partition also crashed `Session.branchInfo` with a
+  `StateError` on every restored boot. Both repositories now sit on the tenant-partitioned,
+  **durable** store, and the seeder seeds inside each tenant's scope. A user-visible effect: the
+  branch switcher no longer offers branches the signed-in library neither owns nor pays for.
+- **Development profile refused to boot (F2)** — seven `CFG-*` dev values were outside their
+  declared ranges and one breached `INV-7` outright, so §3's fatal-at-startup validation turned
+  `main` into an unbootable app in development. Values corrected within every range
+  (CONFIGURATION_GUIDE §4 v1.4); production and staging untouched.
+- **Collect dialog contradicted `LMD-28` (F3)** — V1 collects cash at the desk (`DDR-0023` row 6
+  recorded the multi-mode dialog as THE defect vs `LMD-28` + `ADR-0130`). `CollectFee` defaults to
+  cash; the dialog no longer offers UPI/card/cheque it cannot honour.
+- **Check-in flows offered unverified scanning (F4)** — V1 is desk-verified (`ATT-FR-008`;
+  scanning ADRs 0024/0025/0028 are PROPOSED). Defaults are now `manual` and the reception/QR copy
+  no longer claims a scanner exists.
+- **Audit coverage + E-20 (F5)** — `attendance.*`, `seating.*` and `fee.*` domain facts are now
+  audited through the event bus; `CollectFee` no longer appends to the audit sink synchronously
+  inside its own transaction (`fee.FeePaymentReceived` is the record's source).
+- **Suspension was stored but never enforced (F6)** — `Tenant.suspended` is now enforced at the
+  single write choke point (`TenantPartitionedStore.put`/`remove` consult a `TenantWriteGuard`
+  wired at boot): `TEN-BR-001`/`TEN-AC-006` hold. Reads stay open and `restore()` bypasses the
+  guard by design — suspension freezes data, it does not delete it.
+- **Seat assignment skipped the entitlement check (F7)** — `AssignSeat` now requires the seats
+  entitlement (E-17) before allocating, mirroring enrollment.
+- **UI truthfulness (F8)** — the ops screen no longer claims offline replays are transmitted (the
+  transport is not wired), and the seat map's assign sheet shows an explicit empty state when no
+  students exist.
+- **Demo seed no longer hard-codes the demo tenant id (F10)** — `tnt_` literals replaced with
+  `kDemoTenant`-derived values so the demo data belongs to whatever tenant it seeds.
+
+#### Added
+
+- **E-07 consumer (F11a, FROZEN `PRD-008` §11)** — `FeeDueFromMembershipFacts` raises a fee due on
+  `membership.MembershipCreated`/`MembershipRenewed` at the fact's own snapshot price
+  (`FEE-FR-059`), with durable idempotency on the originating event id (`FEE-FR-009` — a
+  redelivered event can never double-bill) and the v1.5 zero due-date offset (`FEE-BR-007`). The
+  seeder's explicit `RaiseFeeDue` was removed; it would have double-billed the event-mandated due.
+- **Student account links survive restart (F11b)** — the phone→student-record link is persisted in
+  its own durable tenant-partitioned namespace; previously every restart orphaned the student
+  dashboard.
+- **Tests** — suspension guard (3), E-07 consumer + end-to-end (7), BC-06 cross-tenant leak (2),
+  restart survival (2); the isolation suite's repository scan now enumerates repositories from
+  class declarations, not only implements-clauses, so a future `PolicyRepository`-shaped repo
+  cannot escape the leak suite.
+
 ### 2026-12-03 — ADR-0012 wave-2 payment, PRD-014/PRD-016 conformance repairs, ADR-0178 registration
 
 #### Added

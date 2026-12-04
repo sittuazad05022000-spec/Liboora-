@@ -275,7 +275,8 @@ final class FeeDueFromMembershipFacts {
     final existing = repo.forStudent(studentId);
 
     // `FEE-FR-009` — durable idempotency on the originating event id.
-    if (existing != null && existing.dues.any((d) => d.sourceRef == e.eventId)) {
+    if (existing != null &&
+        existing.dues.any((d) => d.sourceRef == e.eventId)) {
       return;
     }
 

@@ -90,7 +90,8 @@ class OpsPage extends StatelessWidget {
         ),
         const SectionHeader(
           title: 'Offline queue',
-          subtitle: 'Captured locally while offline — replay transport is not wired yet',
+          subtitle:
+              'Captured locally while offline — replay transport is not wired yet',
         ),
         Card(
           child: Padding(

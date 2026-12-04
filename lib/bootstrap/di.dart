@@ -661,11 +661,7 @@ final class AppContainer {
       audit.recordDomainFact,
       consumer: 'audit-bc04',
     );
-    events.subscribe(
-      'fee.*',
-      audit.recordDomainFact,
-      consumer: 'audit-bc05',
-    );
+    events.subscribe('fee.*', audit.recordDomainFact, consumer: 'audit-bc05');
 
     // ── AUTONOMY CONTROL PLANE PILOT (Task D10, decisions D1–D8a) ────
     //

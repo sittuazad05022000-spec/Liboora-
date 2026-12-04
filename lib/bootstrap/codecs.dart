@@ -619,11 +619,8 @@ BranchPolicy decodeBranchPolicy(String raw) {
 // 7 — BranchDisplay (BC-06 Library Policy)
 // ───────────────────────────────────────────────────────────────────
 
-String encodeBranchDisplay(BranchDisplay b) => jsonEncode({
-  'id': b.id.value,
-  'name': b.name,
-  'address': b.address,
-});
+String encodeBranchDisplay(BranchDisplay b) =>
+    jsonEncode({'id': b.id.value, 'name': b.name, 'address': b.address});
 
 BranchDisplay decodeBranchDisplay(String raw) {
   final m = jsonDecode(raw) as Map<String, Object?>;

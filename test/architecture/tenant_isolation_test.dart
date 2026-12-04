@@ -695,6 +695,86 @@ void main() {
       expect(repo.all().length, 1);
     });
 
+    test('BC-06 Policy — forBranch is scoped', () {
+      final ctx = _contextIn(_tenantA, _branchA);
+      final repo = PolicyRepository(TenantPartitionedStore<BranchPolicy>(ctx));
+
+      // Same branch id value in two tenants — legal, and the exact shape of
+      // the leak the final audit closed: the pre-fix store was a plain map
+      // keyed by branchId alone, so the LAST writer won and every other
+      // tenant read its rules.
+      repo.save(
+        BranchPolicy(
+          branchId: _branchA,
+          workingHours: const WorkingHours(opensAt: 6 * 60, closesAt: 23 * 60),
+          effectiveFrom: _day,
+        ),
+      );
+      _asTenant(ctx, _tenantB, _branchB, () {
+        repo.save(
+          BranchPolicy(
+            branchId: _branchA,
+            workingHours: const WorkingHours(
+              opensAt: 5 * 60,
+              closesAt: 22 * 60,
+            ),
+            effectiveFrom: _day,
+          ),
+        );
+        return null;
+      });
+
+      expect(
+        repo.forBranch(_branchA).workingHours.opensAt,
+        6 * 60,
+        reason:
+            'Tenant A read tenant B\'s opening hours for the same branch id '
+            'value. Attendance lateness would be judged under another '
+            'library\'s rules.',
+      );
+
+      _asTenant(ctx, _tenantB, _branchB, () {
+        expect(repo.forBranch(_branchA).workingHours.opensAt, 5 * 60);
+        return null;
+      });
+    });
+
+    test('BC-06 BranchDisplay — displayFor and allDisplays are scoped', () {
+      final ctx = _contextIn(_tenantA, _branchA);
+      final repo = BranchDisplayRepository(
+        TenantPartitionedStore<BranchDisplay>(ctx),
+      );
+
+      repo.save(
+        const BranchDisplay(id: _branchA, name: 'Alpha', address: 'A Street'),
+      );
+      // Same branch id in tenant B with a different name — the switcher must
+      // show only the tenant in scope's branch, never both.
+      _asTenant(ctx, _tenantB, _branchB, () {
+        repo.save(
+          const BranchDisplay(id: _branchA, name: 'Beta', address: 'B Street'),
+        );
+        return null;
+      });
+
+      expect(repo.displayFor(_branchA).name, 'Alpha');
+      expect(repo.allDisplays().map((b) => b.name), ['Alpha']);
+      expect(
+        repo.allDisplays().length,
+        1,
+        reason:
+            'allDisplays() returned another tenant\'s branch. The switcher '
+            'would offer a branch the signed-in library neither owns nor '
+            'pays for.',
+      );
+
+      _asTenant(ctx, _tenantB, _branchB, () {
+        expect(repo.displayFor(_branchA).name, 'Beta');
+        expect(repo.allDisplays().map((b) => b.name), ['Beta']);
+        return null;
+      });
+    });
+
     test('a tenant-scoped count never equals the global count when a second '
         'tenant holds rows', () {
       final ctx = _contextIn(_tenantA, _branchA);

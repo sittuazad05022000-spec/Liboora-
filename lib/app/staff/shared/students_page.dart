@@ -460,10 +460,7 @@ Future<void> _collectDialog(
               Expanded(
                 child: Text(
                   'Cash — V1 records cash payments only.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: LiblColors.textMuted,
-                  ),
+                  style: TextStyle(fontSize: 12.5, color: LiblColors.textMuted),
                 ),
               ),
             ],

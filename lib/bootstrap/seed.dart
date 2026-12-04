@@ -106,11 +106,7 @@ void _seedTenants(AppContainer c) {
 void _seedBranches(AppContainer c, {required TenantId tenant}) {
   final records = tenant == kDemoTenant
       ? const [
-          (
-            kDemoBranch,
-            'Lajpat Nagar',
-            'Block C, Lajpat Nagar II, New Delhi',
-          ),
+          (kDemoBranch, 'Lajpat Nagar', 'Block C, Lajpat Nagar II, New Delhi'),
           (kDemoBranchTwo, 'Saket', 'Press Enclave Road, Saket, New Delhi'),
         ]
       : const [(kOtherBranch, 'Kota Main', 'Talwandi, Kota, Rajasthan')];
